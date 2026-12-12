@@ -136,6 +136,13 @@ class ExperimentManager:
         return result.stdout.strip().split()[-1]
 
     def run_experiments(self, args: argparse.Namespace) -> None:
+        if args.test:
+            if args.methods is None:
+                args.methods = ["energy"]
+            if args.seeds is None:
+                args.seeds = [0]
+            args.max_jobs = 1
+
         jobs = self.build_train_jobs(args)
         if args.max_jobs is not None:
             jobs = jobs[: args.max_jobs]
@@ -244,6 +251,9 @@ Examples:
   Preview Experiment B submission:
     python submit_experiments.py --dry-run
 
+  Submit a single cluster test job (1 method, 1 seed):
+    python submit_experiments.py --test
+
   Submit all methods & seeds for Experiment B (auto-submits calibration if missing):
     python submit_experiments.py
 
@@ -300,6 +310,11 @@ Examples:
         "--skip-calibration",
         action="store_true",
         help="Never submit a calibration job (assume calibration JSON already exists).",
+    )
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help="Cluster smoke test: submit only 1 training job (defaults to method 'energy', seed 0).",
     )
     parser.add_argument(
         "--dry-run",
