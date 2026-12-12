@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adapt-velocity-field"
+version = "0.1.0"
+description = "Adaptive Multi-Discrepancy Drifting for One-Step Generation (v3 spec)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.15.0",
+    "POT==0.9.7.post1",
+    "numpy==2.5.5",
+    "matplotlib==3.11.2",
+    "pytest==9.2.0",
+]
+
+[project.optional-dependencies]
+wandb = ["wandb>=0.16.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

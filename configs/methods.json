@@ -1,0 +1,178 @@
+{
+  "w2_exact": {
+    "combiner": "single",
+    "fields": ["w2_exact"]
+  },
+  "swd_128": {
+    "combiner": "single",
+    "fields": ["swd_128"]
+  },
+  "sinkhorn_eps0.05": {
+    "combiner": "single",
+    "fields": ["sinkhorn_eps0.05"]
+  },
+  "sinkhorn_eps0.25": {
+    "combiner": "single",
+    "fields": ["sinkhorn_eps0.25"]
+  },
+  "sinkhorn_eps2.0": {
+    "combiner": "single",
+    "fields": ["sinkhorn_eps2.0"]
+  },
+  "energy": {
+    "combiner": "single",
+    "fields": ["energy"]
+  },
+  "imq": {
+    "combiner": "single",
+    "fields": ["imq"]
+  },
+  "imq_wide": {
+    "combiner": "single",
+    "fields": ["imq_wide"]
+  },
+  "ms_tau0.1": {
+    "combiner": "single",
+    "fields": ["ms_tau0.1"]
+  },
+  "ms_tau0.5": {
+    "combiner": "single",
+    "fields": ["ms_tau0.5"]
+  },
+  "ms_tau2.0": {
+    "combiner": "single",
+    "fields": ["ms_tau2.0"]
+  },
+  "ms_multi": {
+    "combiner": "single",
+    "fields": ["ms_multi"]
+  },
+  "additive_sum": {
+    "combiner": "additive_sum",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"]
+  },
+  "additive_sum_4field": {
+    "combiner": "additive_sum",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq", "swd_128"]
+  },
+  "hand_schedule": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "imq"],
+    "schedule_frac": 0.6
+  },
+  "snr_global_null_tau1": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "null",
+    "tau": 1.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_null_tau3": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "null",
+    "tau": 3.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_null_tau10": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "null",
+    "tau": 10.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_vel_tau1": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "vel",
+    "tau": 1.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_vel_tau3": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "vel",
+    "tau": 3.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_vel_tau10": {
+    "combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "vel",
+    "tau": 10.0,
+    "ema_decay": 0.9
+  },
+  "vsnr_schedule": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
+  "vsnr_schedule_4field": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq", "swd_128"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta0.3_p": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 0.3,
+    "anchor": "p",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta1_p": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 1.0,
+    "anchor": "p",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta3_p": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 3.0,
+    "anchor": "p",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta0.3_q": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 0.3,
+    "anchor": "q",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta1_q": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 1.0,
+    "anchor": "q",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "potential_lse_beta3_q": {
+    "combiner": "potential_lse",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "beta": 3.0,
+    "anchor": "q",
+    "prior_mode": "uniform",
+    "ema_decay": 0.9
+  },
+  "conflict_guard_snr_global_tau3": {
+    "combiner": "conflict_guard",
+    "base_combiner": "snr_global",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"],
+    "scale_mode": "vel",
+    "tau": 3.0,
+    "ema_decay": 0.9
+  },
+  "conflict_guard_additive_sum": {
+    "combiner": "conflict_guard",
+    "base_combiner": "additive_sum",
+    "fields": ["energy", "sinkhorn_eps0.25", "imq"]
+  }
+}
