@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Summarize experiment results into a Markdown table and CSV (stdlib only, fast on cluster login nodes)."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import statistics
+from pathlib import Path
+from typing import Any
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Aggregate eval_log.csv and train_log.csv across seeds into a summary table."
+    )
+    parser.add_argument(
+        "--exp",
+        type=str,
+        default="B",
+        choices=["A", "B", "C", "D"],
+        help="Experiment name (default: B).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("outputs"),
+        help="Root outputs directory (default: outputs).",
+    )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        default=None,
+        help="Path to calibration JSON (default: <output-dir>/calibration/<exp>.json).",
+    )
+    parser.add_argument(
+        "--methods",
+        nargs="+",
+        default=None,
+        help="Optional subset of method names to include.",
+    )
+    parser.add_argument(
+        "--sort-by",
+        type=str,
+        default="final_w2",
+        choices=["final_w2", "best_w2", "iters_to_floor", "mode_kl", "method"],
+        help="Column to sort rows by (default: final_w2).",
+    )
+    parser.add_argument(
+        "--out-prefix",
+        type=Path,
+        default=None,
+        help="Output path prefix without extension (default: <output-dir>/<exp>/summary_table).",
+    )
+    return parser.parse_args()
+
+
+def _parse_float(raw: str | None) -> float:
+    if raw is None or raw in ("", "None", "nan", "NaN"):
+        return math.nan
+    try:
+        return float(raw)
+    except ValueError:
+        return math.nan
+
+
+def _read_csv_rows(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _mean_std(vals: list[float]) -> tuple[float, float]:
+    finite = [v for v in vals if math.isfinite(v)]
+    if not finite:
+        return math.nan, math.nan
+    mean = statistics.fmean(finite)
+    std = statistics.stdev(finite) if len(finite) > 1 else 0.0
+    return mean, std
+
+
+def _fmt_ms(mean: float, std: float, fmt: str = ".4f") -> str:
+    if not math.isfinite(mean):
+        return "N/A"
+    return f"{mean:{fmt}} ± {std:{fmt}}"
+
+
+def _discover_runs(
+    exp_dir: Path, requested_methods: list[str] | None
+) -> dict[str, list[Path]]:
+    if not exp_dir.exists():
+        raise FileNotFoundError(f"Experiment directory not found: {exp_dir}")
+    runs: dict[str, list[Path]] = {}
+    for method_dir in sorted(p for p in exp_dir.iterdir() if p.is_dir()):
+        method = method_dir.name
+        if requested_methods is not None and method not in requested_methods:
+            continue
+        seed_dirs = sorted(
+            p
+            for p in method_dir.iterdir()
+            if p.is_dir() and p.name.startswith("seed") and (p / "eval_log.csv").exists()
+        )
+        if seed_dirs:
+            runs[method] = seed_dirs
+    return runs
+
+
+def _load_w2_floor(cal_path: Path) -> float:
+    if not cal_path.exists():
+        return math.nan
+    with cal_path.open("r", encoding="utf-8") as fh:
+        data: dict[str, Any] = json.load(fh)
+    return _parse_float(str(data.get("w2_null_mean", "nan")))
+
+
+def summarize_experiment(args: argparse.Namespace) -> None:
+    exp_dir = args.output_dir / args.exp
+    cal_path = args.calibration or (args.output_dir / "calibration" / f"{args.exp}.json")
+    w2_floor = _load_w2_floor(cal_path)
+    threshold = 1.5 * w2_floor if math.isfinite(w2_floor) else math.nan
+
+    runs = _discover_runs(exp_dir, args.methods)
+    if not runs:
+        raise RuntimeError(f"No completed seed directories with eval_log.csv found in {exp_dir}")
+
+    records: list[dict[str, Any]] = []
+    has_satellite = False
+
+    for method, seed_dirs in runs.items():
+        final_w2s: list[float] = []
+        best_w2s: list[float] = []
+        iters_to_floor: list[float] = []
+        mode_kls: list[float] = []
+        within_3s: list[float] = []
+        var_ratios: list[float] = []
+        sat_masses: list[float] = []
+        wall_clocks: list[float] = []
+        last_iters: list[int] = []
+
+        for sdir in seed_dirs:
+            eval_rows = _read_csv_rows(sdir / "eval_log.csv")
+            if not eval_rows:
+                continue
+
+            w2_series = [(_parse_float(r.get("iteration")), _parse_float(r.get("w2"))) for r in eval_rows]
+            finite_w2 = [(it, w) for it, w in w2_series if math.isfinite(w)]
+            if finite_w2:
+                best_w2s.append(min(w for _, w in finite_w2))
+                if math.isfinite(threshold):
+                    reached = [it for it, w in finite_w2 if w <= threshold]
+                    if reached:
+                        iters_to_floor.append(reached[0])
+
+            last = eval_rows[-1]
+            last_it = _parse_float(last.get("iteration"))
+            if math.isfinite(last_it):
+                last_iters.append(int(last_it))
+            final_w2s.append(_parse_float(last.get("w2")))
+            mode_kls.append(_parse_float(last.get("mode_kl")))
+            within_3s.append(_parse_float(last.get("within_3sigma_frac")))
+            var_ratios.append(_parse_float(last.get("variance_ratio")))
+            sat = _parse_float(last.get("satellite_mass"))
+            sat_masses.append(sat)
+            if math.isfinite(sat):
+                has_satellite = True
+
+            train_csv = sdir / "train_log.csv"
+            if train_csv.exists():
+                train_rows = _read_csv_rows(train_csv)
+                if train_rows:
+                    wall_clocks.append(_parse_float(train_rows[-1].get("wall_clock_sec")))
+
+        fw2_m, fw2_s = _mean_std(final_w2s)
+        bw2_m, bw2_s = _mean_std(best_w2s)
+        itf_m, itf_s = _mean_std(iters_to_floor)
+        kl_m, kl_s = _mean_std(mode_kls)
+        w3_m, w3_s = _mean_std(within_3s)
+        vr_m, vr_s = _mean_std(var_ratios)
+        sat_m, sat_s = _mean_std(sat_masses)
+        wc_m, wc_s = _mean_std(wall_clocks)
+
+        records.append(
+            {
+                "method": method,
+                "n_seeds": len(final_w2s),
+                "max_iter": max(last_iters) if last_iters else 0,
+                "final_w2_mean": fw2_m,
+                "final_w2_std": fw2_s,
+                "best_w2_mean": bw2_m,
+                "best_w2_std": bw2_s,
+                "iters_to_floor_mean": itf_m,
+                "iters_to_floor_std": itf_s,
+                "n_reached_floor": len(iters_to_floor),
+                "mode_kl_mean": kl_m,
+                "mode_kl_std": kl_s,
+                "within_3sigma_mean": w3_m,
+                "within_3sigma_std": w3_s,
+                "variance_ratio_mean": vr_m,
+                "variance_ratio_std": vr_s,
+                "satellite_mass_mean": sat_m,
+                "satellite_mass_std": sat_s,
+                "wall_clock_sec_mean": wc_m,
+                "wall_clock_sec_std": wc_s,
+            }
+        )
+
+    def _sort_key(rec: dict[str, Any]) -> Any:
+        if args.sort_by == "method":
+            return rec["method"]
+        key_map = {
+            "final_w2": "final_w2_mean",
+            "best_w2": "best_w2_mean",
+            "iters_to_floor": "iters_to_floor_mean",
+            "mode_kl": "mode_kl_mean",
+        }
+        val = rec[key_map[args.sort_by]]
+        return val if math.isfinite(val) else float("inf")
+
+    records.sort(key=_sort_key)
+
+    out_prefix = args.out_prefix or (exp_dir / "summary_table")
+    out_prefix.parent.mkdir(parents=True, exist_ok=True)
+    csv_path = out_prefix.with_suffix(".csv")
+    md_path = out_prefix.with_suffix(".md")
+
+    # Write CSV
+    fieldnames = list(records[0].keys())
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(records)
+
+    # Build Markdown table
+    headers = [
+        "Method",
+        "Seeds",
+        "Final W2",
+        "Best W2",
+        "Iters to 1.5x Floor",
+        "Mode KL",
+        "Within 3σ",
+        "Var Ratio",
+    ]
+    if has_satellite:
+        headers.append("Sat Mass")
+    headers.append("Time (s)")
+
+    lines: list[str] = []
+    if math.isfinite(w2_floor):
+        lines.append(
+            f"# Experiment {args.exp} Summary (W2 null floor = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
+        )
+    else:
+        lines.append(f"# Experiment {args.exp} Summary")
+    lines.append("")
+    lines.append("| " + " | ".join(headers) + " |")
+    lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
+
+    md_rows: list[list[str]] = []
+    plain_rows: list[list[str]] = []
+
+    for r in records:
+        if math.isfinite(r["iters_to_floor_mean"]):
+            it_str = f"{_fmt_ms(r['iters_to_floor_mean'], r['iters_to_floor_std'], '.0f')} ({r['n_reached_floor']}/{r['n_seeds']})"
+        else:
+            it_str = f"— (0/{r['n_seeds']})"
+
+        base_cells = [
+            str(r["n_seeds"]),
+            _fmt_ms(r["final_w2_mean"], r["final_w2_std"], ".4f"),
+            _fmt_ms(r["best_w2_mean"], r["best_w2_std"], ".4f"),
+            it_str,
+            _fmt_ms(r["mode_kl_mean"], r["mode_kl_std"], ".4f"),
+            _fmt_ms(r["within_3sigma_mean"], r["within_3sigma_std"], ".4f"),
+            _fmt_ms(r["variance_ratio_mean"], r["variance_ratio_std"], ".4f"),
+        ]
+        if has_satellite:
+            base_cells.append(_fmt_ms(r["satellite_mass_mean"], r["satellite_mass_std"], ".4f"))
+        base_cells.append(_fmt_ms(r["wall_clock_sec_mean"], r["wall_clock_sec_std"], ".1f"))
+
+        md_rows.append([f"`{r['method']}`", *base_cells])
+        plain_rows.append([r["method"], *base_cells])
+
+    for row in md_rows:
+        lines.append("| " + " | ".join(row) + " |")
+
+    md_text = "\n".join(lines) + "\n"
+    md_path.write_text(md_text, encoding="utf-8")
+
+    # Pretty aligned table for terminal display
+    widths = [len(h) for h in headers]
+    for row in plain_rows:
+        for i, cell in enumerate(row):
+            widths[i] = max(widths[i], len(cell))
+
+    def _fmt_term_row(row: list[str]) -> str:
+        cells = [
+            row[0].ljust(widths[0]),
+            *[row[i].rjust(widths[i]) for i in range(1, len(row))],
+        ]
+        return " | ".join(cells)
+
+    title = (
+        f"Experiment {args.exp} Summary (W2 null floor = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
+        if math.isfinite(w2_floor)
+        else f"Experiment {args.exp} Summary"
+    )
+    sep = "-+-".join("-" * w for w in widths)
+    print(f"\n{title}")
+    print("=" * len(sep))
+    print(_fmt_term_row(headers))
+    print(sep)
+    for row in plain_rows:
+        print(_fmt_term_row(row))
+    print("=" * len(sep))
+    print(f"Saved Markdown table to: {md_path}")
+    print(f"Saved CSV table to:      {csv_path}")
+
+
+def main() -> None:
+    args = parse_args()
+    summarize_experiment(args)
+
+
+if __name__ == "__main__":
+    main()
