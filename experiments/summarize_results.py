@@ -86,6 +86,12 @@ def _fmt_ms(mean: float, std: float, fmt: str = ".4f") -> str:
     return f"{mean:{fmt}} ± {std:{fmt}}"
 
 
+def _display_name(method: str) -> str:
+    if method.startswith("ms_"):
+        return "drifting_" + method[3:]
+    return method
+
+
 def _discover_runs(
     exp_dir: Path, requested_methods: list[str] | None
 ) -> dict[str, list[Path]]:
@@ -279,8 +285,9 @@ def summarize_experiment(args: argparse.Namespace) -> None:
             base_cells.append(_fmt_ms(r["satellite_mass_mean"], r["satellite_mass_std"], ".4f"))
         base_cells.append(_fmt_ms(r["wall_clock_sec_mean"], r["wall_clock_sec_std"], ".1f"))
 
-        md_rows.append([f"`{r['method']}`", *base_cells])
-        plain_rows.append([r["method"], *base_cells])
+        label = _display_name(r["method"])
+        md_rows.append([f"`{label}`", *base_cells])
+        plain_rows.append([label, *base_cells])
 
     for row in md_rows:
         lines.append("| " + " | ".join(row) + " |")

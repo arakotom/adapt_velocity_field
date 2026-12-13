@@ -174,5 +174,19 @@
     "combiner": "conflict_guard",
     "base_combiner": "additive_sum",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"]
+  },
+  "snr_global_imq_wide_tau1": {
+    "combiner": "snr_global",
+    "fields": ["imq_s0.15", "imq_s0.5", "imq_s1.5", "imq_s5.0", "imq_s20.0"],
+    "scale_mode": "null",
+    "tau": 1.0,
+    "ema_decay": 0.9
+  },
+  "snr_global_imq_wide_tau3": {
+    "combiner": "snr_global",
+    "fields": ["imq_s0.15", "imq_s0.5", "imq_s1.5", "imq_s5.0", "imq_s20.0"],
+    "scale_mode": "null",
+    "tau": 3.0,
+    "ema_decay": 0.9
   }
 }
