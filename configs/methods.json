@@ -55,6 +55,10 @@
     "combiner": "additive_sum",
     "fields": ["energy", "sinkhorn_eps0.25", "imq", "swd_128"]
   },
+  "additive_sum_nosinkhorn_wide": {
+    "combiner": "additive_sum",
+    "fields": ["energy", "imq_wide", "swd_128"]
+  },
   "hand_schedule": {
     "combiner": "hand_schedule",
     "fields": ["energy", "imq"],

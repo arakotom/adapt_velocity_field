@@ -2,7 +2,7 @@
   "experiment": "D",
   "distribution": {
     "name": "gaussian_circle_embedded",
-    "dim": 32,
+    "dim": 64,
     "num_modes": 8,
     "radius": 4.0,
     "sigma_mode": 0.25,
@@ -18,8 +18,8 @@
     "seed": 0
   },
   "generator": {
-    "noise_dim": 32,
-    "data_dim": 32,
+    "noise_dim": 64,
+    "data_dim": 64,
     "num_blocks": 4,
     "width": 256,
     "ema_decay": 0.999
