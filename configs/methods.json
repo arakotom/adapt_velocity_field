@@ -114,6 +114,18 @@
     "delta": 0.1,
     "ema_decay": 0.9
   },
+  "vsnr_schedule_nosinkhorn": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "imq", "swd_128"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
+  "vsnr_schedule_nosinkhorn_wide": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "imq_wide", "swd_128"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
   "potential_lse_beta0.3_p": {
     "combiner": "potential_lse",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"],
