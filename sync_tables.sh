@@ -43,6 +43,7 @@ RSYNC_ARGS=(
     --include='eval_log.csv'
     --include='summary_table.*'
     --include='null_floor_checks.md'
+    --include='null_floor_checks.json'
     --include='null_floor_summary.md'
 )
 

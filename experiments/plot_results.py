@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,24 @@ from src.combiners import (
 from src.distributions import GaussianMixtureDistribution, build_distribution
 from src.fields import build_field
 from src.generator import ResidualMLPGenerator
+from src.method_names import CORE_METHODS, short_name
+
+
+DEFAULT_CORE_METHODS: list[str] = list(CORE_METHODS)
+
+
+def _display_name(method: str) -> str:
+    return short_name(method)
+
+
+def _load_stratified_oracle(exp_dir: Path) -> float | None:
+    """Read Check 2 stratified oracle mean from ``null_floor_checks.md`` if available."""
+    path = exp_dir / "null_floor_checks.md"
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r"`W2\(stratified oracle, heldout_data\)`:\s*\*\*([0-9]+\.[0-9]+)", text)
+    return float(m.group(1)) if m else None
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,7 +55,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E"])
     parser.add_argument("--output_dir", type=Path, default=Path("outputs"))
     parser.add_argument("--figures_dir", type=Path, default=None)
-    parser.add_argument("--methods", nargs="+", default=None)
+    parser.add_argument(
+        "--methods",
+        nargs="+",
+        default=None,
+        help="Methods to plot (default: curated core methods; pass 'all' for every discovered method).",
+    )
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--methods_config", type=Path, default=Path("configs/methods.json"))
     parser.add_argument("--calibration", type=Path, default=None)
@@ -64,18 +88,34 @@ def _read_csv_columns(path: Path) -> dict[str, np.ndarray]:
 def _discover_runs(
     exp_dir: Path, requested_methods: list[str] | None
 ) -> dict[str, list[Path]]:
-    """Find ``outputs/<exp>/<method>/seed<k>`` directories grouped by method."""
+    """Find completed ``outputs/<exp>/<method>/seed<k>`` directories grouped by method."""
     if not exp_dir.exists():
         raise FileNotFoundError(f"Experiment output directory does not exist: {exp_dir}")
+
+    if requested_methods is None:
+        method_order: list[str] | None = list(DEFAULT_CORE_METHODS)
+    elif len(requested_methods) == 1 and requested_methods[0].lower() == "all":
+        method_order = None
+    else:
+        method_order = list(requested_methods)
+
+    all_dirs = {p.name: p for p in exp_dir.iterdir() if p.is_dir()}
+    ordered_names = (
+        [m for m in method_order if m in all_dirs]
+        if method_order is not None
+        else sorted(all_dirs.keys())
+    )
+
     runs: dict[str, list[Path]] = {}
-    for method_dir in sorted(p for p in exp_dir.iterdir() if p.is_dir()):
-        method = method_dir.name
-        if requested_methods is not None and method not in requested_methods:
-            continue
+    for method in ordered_names:
+        method_dir = all_dirs[method]
         seed_dirs = sorted(
             p
             for p in method_dir.iterdir()
-            if p.is_dir() and p.name.startswith("seed") and (p / "eval_log.csv").exists()
+            if p.is_dir()
+            and p.name.startswith("seed")
+            and (p / "eval_log.csv").exists()
+            and (p / "checkpoint_final.pt").exists()
         )
         if seed_dirs:
             runs[method] = seed_dirs
@@ -97,13 +137,14 @@ def _plot_w2_curves(
     w2_null_mean: float,
     figures_dir: Path,
     exp: str,
+    stratified_oracle: float | None = None,
 ) -> None:
-    """Plot W_2 vs. iteration and vs. wall-clock with the null-floor reference lines."""
+    """Plot W_2 vs. iteration and vs. wall-clock with i.i.d. reference and oracle lines."""
     for x_col, x_label, fname in [
         ("iteration", "Iteration", "w2_vs_iter.png"),
         ("wall_clock_sec", "Wall-clock time (s)", "w2_vs_wallclock.png"),
     ]:
-        fig, ax = plt.subplots(figsize=(9, 5))
+        fig, ax = plt.subplots(figsize=(9.5, 5.2))
         for method, seed_dirs in runs.items():
             xs_list = []
             ys_list = []
@@ -120,32 +161,47 @@ def _plot_w2_curves(
             x_mean = xs_mat.mean(axis=0)
             y_mean = ys_mat.mean(axis=0)
             y_std = ys_mat.std(axis=0, ddof=1) if ys_mat.shape[0] > 1 else np.zeros_like(y_mean)
-            line = ax.plot(x_mean, y_mean, label=method)[0]
+            lw = 2.2 if method.startswith("vsnr_") else 1.4
+            line = ax.plot(x_mean, y_mean, label=_display_name(method), linewidth=lw)[0]
             if ys_mat.shape[0] > 1:
                 ax.fill_between(
                     x_mean,
-                    y_mean - y_std,
+                    np.maximum(y_mean - y_std, 1e-6),
                     y_mean + y_std,
                     color=line.get_color(),
-                    alpha=0.15,
+                    alpha=0.14,
                 )
 
-        ax.axhline(w2_null_mean, color="black", linestyle="--", linewidth=1.2, label="W2 null floor")
+        ax.axhline(
+            w2_null_mean,
+            color="black",
+            linestyle="--",
+            linewidth=1.2,
+            label="2-sample i.i.d. ref",
+        )
+        if stratified_oracle is not None:
+            ax.axhline(
+                stratified_oracle,
+                color="black",
+                linestyle="-.",
+                linewidth=1.1,
+                label="Stratified oracle",
+            )
         ax.axhline(
             1.5 * w2_null_mean,
             color="gray",
             linestyle=":",
-            linewidth=1.2,
-            label="1.5x null floor (H1)",
+            linewidth=1.1,
+            label="1.5x i.i.d. ref",
         )
         ax.set_xlabel(x_label)
         ax.set_ylabel("Exact W_2 (EMA generator)")
         ax.set_yscale("log")
         ax.set_title(f"Experiment {exp}: W_2 vs. {x_label}")
         ax.grid(True, alpha=0.3)
-        ax.legend(fontsize=7, ncol=2, loc="upper right")
+        ax.legend(fontsize=8, ncol=2, loc="upper right")
         fig.tight_layout()
-        fig.savefig(figures_dir / fname, dpi=150)
+        fig.savefig(figures_dir / fname, dpi=180)
         plt.close(fig)
 
 
@@ -202,15 +258,35 @@ def _plot_scatter_grids(
             pts = np.load(npy_path)
             ax.scatter(pts[:, 0], pts[:, 1], s=4, alpha=0.35)
             ax.scatter(centers_2d[:, 0], centers_2d[:, 1], s=30, c="red", marker="x")
-            ax.set_title(method, fontsize=9)
+            ax.set_title(_display_name(method), fontsize=9)
             ax.set_aspect("equal", adjustable="box")
             ax.grid(True, alpha=0.25)
         for ax in axes_flat[len(final_methods) :]:
             ax.axis("off")
         fig.suptitle(f"Experiment {exp}: Final EMA Samples (100%)")
         fig.tight_layout()
-        fig.savefig(figures_dir / "scatter_final_comparison.png", dpi=150)
+        fig.savefig(figures_dir / "scatter_final_comparison.png", dpi=180)
         plt.close(fig)
+
+
+def _rolling_mean(vals: np.ndarray, window: int = 200) -> np.ndarray:
+    """Centered rolling mean ignoring NaNs, with shrinking window at the ends (no zero-pad dip)."""
+    n = len(vals)
+    if n == 0 or window <= 1:
+        return vals.copy()
+    w = min(window, n)
+    valid = np.isfinite(vals).astype(np.float64)
+    clean = np.where(np.isfinite(vals), vals, 0.0)
+    half_l = w // 2
+    half_r = w - 1 - half_l
+    csum_v = np.concatenate(([0.0], np.cumsum(clean)))
+    csum_c = np.concatenate(([0.0], np.cumsum(valid)))
+    idx = np.arange(n)
+    lo = np.maximum(0, idx - half_l)
+    hi = np.minimum(n, idx + half_r + 1)
+    counts = csum_c[hi] - csum_c[lo]
+    sums = csum_v[hi] - csum_v[lo]
+    return np.where(counts > 0, sums / np.maximum(counts, 1.0), np.nan)
 
 
 def _plot_telemetry(
@@ -218,7 +294,7 @@ def _plot_telemetry(
     figures_dir: Path,
     exp: str,
 ) -> None:
-    """Plot per-method telemetry: alpha_k, Z_k, SNR_k, and effective shares vs. iteration."""
+    """Plot per-method telemetry (weights, shares, Z, SNR) for multi-field combiners only."""
     for method, seed_dirs in runs.items():
         data = _read_csv_columns(seed_dirs[0] / "train_log.csv")
         if not data or "iteration" not in data:
@@ -227,7 +303,8 @@ def _plot_telemetry(
         field_names = [
             col[len("weight_") :] for col in data if col.startswith("weight_")
         ]
-        if not field_names:
+        # Skip single-field methods (weight and share are trivially 1.0).
+        if len(field_names) <= 1:
             continue
 
         fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
@@ -241,17 +318,29 @@ def _plot_telemetry(
             for fname in field_names:
                 col = f"{prefix}{fname}"
                 if col in data and np.isfinite(data[col]).any():
-                    ax.plot(iters, data[col], label=fname, linewidth=1.0)
+                    raw = data[col]
+                    smooth = _rolling_mean(raw, window=200)
+                    label = _display_name(fname)
+                    line = ax.plot(iters, smooth, label=label, linewidth=1.8)[0]
+                    ax.plot(
+                        iters,
+                        raw,
+                        color=line.get_color(),
+                        alpha=0.25,
+                        linewidth=0.6,
+                    )
             if prefix == "SNR_":
                 ax.axhline(1.0, color="black", linestyle="--", linewidth=0.9, label="SNR = 1")
+                ax.set_yscale("log")
             if prefix == "Z_":
                 ax.axhline(0.0, color="black", linestyle="--", linewidth=0.9, label="Z = 0")
+                ax.set_yscale("symlog", linthresh=1.0)
             ax.set_ylabel(ylabel)
             ax.grid(True, alpha=0.3)
             ax.legend(fontsize=8)
         axes[1, 0].set_xlabel("Iteration")
         axes[1, 1].set_xlabel("Iteration")
-        fig.suptitle(f"Experiment {exp} — Telemetry: {method} ({seed_dirs[0].name})")
+        fig.suptitle(f"Experiment {exp} — Telemetry: {_display_name(method)} ({seed_dirs[0].name})")
         fig.tight_layout()
         fig.savefig(figures_dir / f"telemetry_{method}.png", dpi=150)
         plt.close(fig)
@@ -276,9 +365,10 @@ def _plot_calibrated_discrepancies(
         for col in z_cols:
             ax.plot(iters, data[col], label=col[len("Z_eval_") :])
         ax.axhline(0.0, color="black", linestyle="--", linewidth=1.0, label="null floor (Z = 0)")
+        ax.set_yscale("symlog", linthresh=1.0)
         ax.set_xlabel("Iteration")
         ax.set_ylabel("Calibrated discrepancy Z_k")
-        ax.set_title(f"Experiment {exp} — Calibrated D_k (H4): {method}")
+        ax.set_title(f"Experiment {exp} — Calibrated D_k (H4): {_display_name(method)}")
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=8)
         fig.tight_layout()
@@ -538,7 +628,14 @@ def main() -> None:
     figures_dir = args.figures_dir or (args.output_dir / "figures" / args.exp)
     figures_dir.mkdir(parents=True, exist_ok=True)
 
-    _plot_w2_curves(runs, calibration.w2_null_mean, figures_dir, args.exp)
+    stratified_oracle = _load_stratified_oracle(exp_dir)
+    _plot_w2_curves(
+        runs,
+        calibration.w2_null_mean,
+        figures_dir,
+        args.exp,
+        stratified_oracle=stratified_oracle,
+    )
     _plot_scatter_grids(runs, dist, figures_dir, args.exp)
     _plot_telemetry(runs, figures_dir, args.exp)
     _plot_calibrated_discrepancies(runs, figures_dir, args.exp)
@@ -547,7 +644,7 @@ def main() -> None:
             runs, dist, cfg, methods_cfg, calibration, figures_dir, args.grid_res
         )
     _write_summary_tables(runs, calibration.w2_null_mean, figures_dir, args.exp)
-    print(f"Wrote figures and summary tables to {figures_dir}")
+    print(f"Wrote figures for {len(runs)} methods to {figures_dir}")
 
 
 if __name__ == "__main__":

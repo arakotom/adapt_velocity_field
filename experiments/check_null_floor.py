@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Run the 4 diagnostic checks explaining why generator W2 can sit below the 2-sample i.i.d. floor.
+"""Run the 4 diagnostic checks + full 10-seed x 5-heldout evaluation (no retraining required).
 
-Checks (no retraining required):
+Checks:
   1. Monte Carlo i.i.d. reference level: W2(fresh i.i.d. 2048, heldout_data) over R draws (mean + 5-95% band).
-  2. Stratified oracle: exact round(N * w_k) samples per mode vs. heldout_data.
+  2. Stratified oracle: exact round(N * w_k) samples per mode vs. heldout_data AND vs. K fresh heldouts.
   3. Break stratification: multinomial-resample saved generator outputs (samples_pct100.npy) by mode label.
-  4. Vary heldout seed: evaluate saved generator outputs against K fresh heldout draws.
+  4. Vary heldout seed: evaluate saved generator outputs against K fresh heldout draws + Gap to Oracle.
 """
 
 from __future__ import annotations
@@ -21,11 +21,12 @@ import torch
 
 from src.diagnostics import compute_mode_metrics, compute_w2
 from src.distributions import GaussianMixtureDistribution, build_distribution
+from src.method_names import CORE_METHODS, short_name
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run the 4 null-floor diagnostic checks on saved experiment outputs."
+        description="Run null-floor checks and multi-heldout evaluation on saved outputs."
     )
     parser.add_argument(
         "--exp",
@@ -37,13 +38,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--methods",
         nargs="+",
-        default=[
-            "vsnr_schedule_nosinkhorn_wide",
-            "vsnr_gated_drifting_centered",
-            "vsnr_gated_drifting_anchored",
-            "imq_wide",
-        ],
-        help="Methods to include in checks 3 & 4.",
+        default=list(CORE_METHODS),
+        help="Methods to include in checks 3 & 4 (default: all 9 core methods).",
     )
     parser.add_argument("--output-dir", type=Path, default=Path("outputs"))
     parser.add_argument("--config", type=Path, default=None)
@@ -62,14 +58,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--num-resamples",
         type=int,
-        default=20,
-        help="Multinomial resamples per seed for Check 3 (default: 20).",
+        default=5,
+        help="Multinomial resamples per seed for Check 3 (0 skips Check 3; default: 5).",
     )
     parser.add_argument(
         "--num-heldout",
         type=int,
         default=5,
-        help="Number of alternative heldout draws for Check 4 (default: 5).",
+        help="Number of fresh heldout draws for Check 4 (default: 5).",
     )
     parser.add_argument("--seed", type=int, default=2026)
     return parser.parse_args()
@@ -136,12 +132,16 @@ def multinomial_resample_by_mode(
     return samples[idx]
 
 
-def _fmt_band(vals: list[float] | np.ndarray) -> str:
+def _stats(vals: list[float] | np.ndarray) -> dict[str, float]:
     arr = np.asarray(vals, dtype=np.float64)
     mean = float(arr.mean())
     std = float(arr.std(ddof=1)) if len(arr) > 1 else 0.0
     p5, p95 = np.percentile(arr, [5, 95])
-    return f"{mean:.4f} ± {std:.4f}  [5-95%: {p5:.4f}, {p95:.4f}]"
+    return {"mean": mean, "std": std, "p5": float(p5), "p95": float(p95)}
+
+
+def _fmt_band(st: dict[str, float]) -> str:
+    return f"{st['mean']:.4f} ± {st['std']:.4f}  [5-95%: {st['p5']:.4f}, {st['p95']:.4f}]"
 
 
 def _load_method_samples(
@@ -170,7 +170,6 @@ def main() -> None:
     eval_samples = int(cfg["training"]["eval_samples"])
     eval_seed = int(cfg["training"]["eval_seed"])
 
-    # Exact heldout_data used during training evaluation (train.py lines 209-212).
     heldout_gen = torch.Generator(device="cpu").manual_seed(eval_seed)
     heldout_data = dist.sample(eval_samples, generator=heldout_gen, device="cpu", dtype=torch.float32)
     heldout_metrics = compute_mode_metrics(heldout_data, dist)
@@ -183,8 +182,56 @@ def main() -> None:
 
     rng = torch.Generator(device="cpu").manual_seed(args.seed)
 
+    print(f"[Exp {args.exp}] Running Check 1 (MC i.i.d., R={args.num_mc})...", flush=True)
+    mc_w2s = [
+        compute_w2(
+            dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32),
+            heldout_data,
+        )
+        for _ in range(args.num_mc)
+    ]
+    mc_stats = _stats(mc_w2s)
+
+    print(f"[Exp {args.exp}] Running Check 2 (Stratified oracle, R={args.num_oracle})...", flush=True)
+    oracle_w2s = [
+        compute_w2(sample_stratified(dist, eval_samples, generator=rng), heldout_data)
+        for _ in range(args.num_oracle)
+    ]
+    oracle_stats = _stats(oracle_w2s)
+
+    # Fresh alternative heldouts (Check 4) + matching i.i.d. and stratified oracle levels
+    alt_heldouts = [
+        dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)
+        for _ in range(args.num_heldout)
+    ]
+    alt_iid_w2s = [
+        compute_w2(
+            dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32),
+            h,
+        )
+        for h in alt_heldouts
+    ]
+    alt_iid_stats = _stats(alt_iid_w2s)
+
+    # Stratified oracle averaged over the exact same K fresh heldouts (5 draws per heldout)
+    alt_oracle_per_h = [
+        float(
+            np.mean(
+                [
+                    compute_w2(sample_stratified(dist, eval_samples, generator=rng), h)
+                    for _ in range(5)
+                ]
+            )
+        )
+        for h in alt_heldouts
+    ]
+    alt_oracle_stats = _stats(alt_oracle_per_h)
+
+    exp_dir = args.output_dir / args.exp
+    methods_payload: dict[str, Any] = {}
+
     lines: list[str] = []
-    lines.append(f"# Experiment {args.exp} — Null Floor Diagnostic Checks")
+    lines.append(f"# Experiment {args.exp} — Null Floor & Multi-Heldout Diagnostic Checks")
     lines.append("")
     lines.append(
         f"- **Calibration 2-sample i.i.d. floor**: `{cal_floor:.4f}`"
@@ -201,60 +248,36 @@ def main() -> None:
         f"`mode_kl = {heldout_metrics['mode_kl']:.5f}`{sat_info}"
     )
     lines.append("")
-
-    # Check 1: MC i.i.d. reference level against heldout_data
-    mc_w2s: list[float] = []
-    for _ in range(args.num_mc):
-        fresh = dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)
-        mc_w2s.append(compute_w2(fresh, heldout_data))
-
     lines.append(f"## Check 1: Monte Carlo i.i.d. Reference vs. Fixed `heldout_data` (R={args.num_mc})")
-    lines.append(f"- `W2(fresh i.i.d., heldout_data)`: **{_fmt_band(mc_w2s)}**")
+    lines.append(f"- `W2(fresh i.i.d., heldout_data)`: **{_fmt_band(mc_stats)}**")
     lines.append("")
-
-    # Check 2: Stratified oracle against heldout_data
-    oracle_w2s: list[float] = []
-    for _ in range(args.num_oracle):
-        strat = sample_stratified(dist, eval_samples, generator=rng)
-        oracle_w2s.append(compute_w2(strat, heldout_data))
-
-    lines.append(f"## Check 2: Stratified Oracle vs. Fixed `heldout_data` (R={args.num_oracle})")
-    lines.append(f"- `W2(stratified oracle, heldout_data)`: **{_fmt_band(oracle_w2s)}**")
+    lines.append(f"## Check 2: Stratified Oracle (R={args.num_oracle} vs. fixed; K={args.num_heldout} vs. fresh)")
+    lines.append(f"- `W2(stratified oracle, heldout_data)`: **{_fmt_band(oracle_stats)}**")
+    lines.append(f"- `W2(stratified oracle, fresh heldouts)`: **{_fmt_band(alt_oracle_stats)}**")
     lines.append("")
-
-    # Check 3 & 4: Method-level checks on saved samples_pct100.npy
-    exp_dir = args.output_dir / args.exp
-    alt_heldouts = [
-        dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)
-        for _ in range(args.num_heldout)
-    ]
-    alt_iid_w2s = [
-        compute_w2(
-            dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32),
-            h,
-        )
-        for h in alt_heldouts
-    ]
-
     lines.append(
         f"## Check 3 (Break Stratification, {args.num_resamples} resamples/seed) & "
         f"Check 4 (Vary Heldout Seed, K={args.num_heldout} fresh heldout sets)"
     )
     lines.append(
         f"- Fresh i.i.d. baseline across the {args.num_heldout} alternative heldout sets: "
-        f"**{_fmt_band(alt_iid_w2s)}**"
+        f"**{_fmt_band(alt_iid_stats)}**"
     )
     lines.append("")
     lines.append(
-        "| Method | Seeds | Original W2 (seed 12345) | Multinomial-Resampled W2 (Check 3) | "
-        f"W2 across {args.num_heldout} Fresh Heldouts (Check 4) |"
+        "| Method | Config | Seeds | Original W2 (12345) | Multinomial-Resampled W2 (Check 3) | "
+        f"Multi-Heldout W2 (K={args.num_heldout}) | Gap to Stratified Oracle |"
     )
-    lines.append("| --- | --- | --- | --- | --- |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
 
     for method in args.methods:
         seed_samples = _load_method_samples(exp_dir, method)
         if not seed_samples:
             continue
+        print(
+            f"[Exp {args.exp}] Evaluating {short_name(method)} ({method}, {len(seed_samples)} seeds)...",
+            flush=True,
+        )
 
         orig_w2s: list[float] = []
         resamp_seed_means: list[float] = []
@@ -263,32 +286,65 @@ def main() -> None:
         for _, q in seed_samples:
             orig_w2s.append(compute_w2(q, heldout_data))
 
-            r_vals = [
-                compute_w2(multinomial_resample_by_mode(q, dist, rng), heldout_data)
-                for _ in range(args.num_resamples)
-            ]
-            resamp_seed_means.append(float(np.mean(r_vals)))
+            if args.num_resamples > 0:
+                r_vals = [
+                    compute_w2(multinomial_resample_by_mode(q, dist, rng), heldout_data)
+                    for _ in range(args.num_resamples)
+                ]
+                resamp_seed_means.append(float(np.mean(r_vals)))
 
             a_vals = [compute_w2(q, h) for h in alt_heldouts]
             alt_seed_means.append(float(np.mean(a_vals)))
 
-        def _ms(v: list[float]) -> str:
-            arr = np.asarray(v, dtype=np.float64)
-            sd = float(arr.std(ddof=1)) if len(arr) > 1 else 0.0
-            return f"{float(arr.mean()):.4f} ± {sd:.4f}"
+        orig_st = _stats(orig_w2s)
+        alt_st = _stats(alt_seed_means)
+        gap_mean = alt_st["mean"] - alt_oracle_stats["mean"]
+
+        if resamp_seed_means:
+            resamp_st: dict[str, float] | None = _stats(resamp_seed_means)
+            resamp_str = f"{resamp_st['mean']:.4f} ± {resamp_st['std']:.4f}"
+        else:
+            resamp_st = None
+            resamp_str = "—"
+
+        methods_payload[method] = {
+            "short_name": short_name(method),
+            "n_seeds": len(seed_samples),
+            "orig_w2": orig_st,
+            "resamp_w2": resamp_st,
+            "multi_heldout_w2": alt_st,
+            "gap_to_oracle": gap_mean,
+            "gap_to_oracle_fixed": orig_st["mean"] - oracle_stats["mean"],
+        }
 
         lines.append(
-            f"| `{method}` | {len(seed_samples)} | {_ms(orig_w2s)} | "
-            f"{_ms(resamp_seed_means)} | {_ms(alt_seed_means)} |"
+            f"| `{short_name(method)}` | `{method}` | {len(seed_samples)} | "
+            f"{orig_st['mean']:.4f} ± {orig_st['std']:.4f} | {resamp_str} | "
+            f"{alt_st['mean']:.4f} ± {alt_st['std']:.4f} | {gap_mean:+.4f} |"
         )
 
     report = "\n".join(lines) + "\n"
-    print("\n" + report)
+    print("\n" + report, flush=True)
 
-    out_path = exp_dir / "null_floor_checks.md"
     if exp_dir.exists():
-        out_path.write_text(report, encoding="utf-8")
-        print(f"Saved report to: {out_path}")
+        md_path = exp_dir / "null_floor_checks.md"
+        json_path = exp_dir / "null_floor_checks.json"
+        md_path.write_text(report, encoding="utf-8")
+        payload = {
+            "exp": args.exp,
+            "cal_floor": cal_floor,
+            "eval_seed": eval_seed,
+            "eval_samples": eval_samples,
+            "heldout_metrics": heldout_metrics,
+            "mc_iid_ref": mc_stats,
+            "stratified_oracle_fixed": oracle_stats,
+            "stratified_oracle_multi": alt_oracle_stats,
+            "alt_iid_ref": alt_iid_stats,
+            "num_heldout": args.num_heldout,
+            "methods": methods_payload,
+        }
+        json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(f"Saved report to: {md_path} and {json_path}")
 
 
 if __name__ == "__main__":
