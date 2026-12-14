@@ -15,7 +15,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run a sweep of experiments/train.py across methods and seeds."
     )
-    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D"])
+    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E"])
     parser.add_argument(
         "--methods",
         nargs="+",

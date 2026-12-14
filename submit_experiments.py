@@ -268,7 +268,7 @@ Examples:
         "--exp",
         type=str,
         default="B",
-        choices=["A", "B", "C", "D"],
+        choices=["A", "B", "C", "D", "E"],
         help="Experiment to run (default: B).",
     )
     parser.add_argument(

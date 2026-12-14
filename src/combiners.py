@@ -424,10 +424,14 @@ class VSNRScheduleCombiner(Combiner):
         *,
         delta: float = 0.1,
         ema_decay: float = 0.9,
+        gated_fields: list[str] | None = None,
+        gate_snr_threshold: float = 1.6,
     ) -> None:
         super().__init__(fields, calibrations)
         self.delta = float(delta)
         self.ema_decay = float(ema_decay)
+        self.gated_fields: set[str] = set(gated_fields or [])
+        self.gate_snr_threshold = float(gate_snr_threshold)
         self._ema_snrs: list[float] | None = None
 
     def combine(
@@ -487,6 +491,22 @@ class VSNRScheduleCombiner(Combiner):
             ema_snrs = list(self._ema_snrs)
 
         excess = [max(s - 1.0 - self.delta, 0.0) for s in ema_snrs]
+        if self.gated_fields:
+            ungated_snrs = [
+                s
+                for f, s in zip(self.fields, ema_snrs)
+                if f.name not in self.gated_fields
+            ]
+            if ungated_snrs:
+                global_max_snr = max(ungated_snrs)
+                lo = 1.0 + self.delta
+                hi = max(self.gate_snr_threshold, lo + 1e-6)
+                # Smooth gate: 0 while global transport SNR >= hi, ramps to 1 as it approaches lo.
+                gate = min(max((hi - global_max_snr) / (hi - lo), 0.0), 1.0)
+                excess = [
+                    e * gate if f.name in self.gated_fields else e
+                    for f, e in zip(self.fields, excess)
+                ]
         total_excess = sum(excess)
 
         if total_excess <= 0.0:
@@ -906,6 +926,8 @@ def build_combiner(
             calibrations,
             delta=float(method_cfg["delta"]),
             ema_decay=float(method_cfg["ema_decay"]),
+            gated_fields=method_cfg.get("gated_fields"),
+            gate_snr_threshold=float(method_cfg.get("gate_snr_threshold", 1.6)),
         )
     if kind == "potential_lse":
         return PotentialLSECombiner(
