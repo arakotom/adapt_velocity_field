@@ -7,6 +7,7 @@ import argparse
 import csv
 import json
 import math
+import re
 import statistics
 from pathlib import Path
 from typing import Any
@@ -134,6 +135,32 @@ def _load_w2_floor(cal_path: Path) -> float:
     return _parse_float(str(data.get("w2_null_mean", "nan")))
 
 
+def _load_null_checks(exp_dir: Path) -> dict[str, Any] | None:
+    """Optionally parse ``null_floor_checks.md`` for MC i.i.d. band, oracle, and Check 4 W2."""
+    path = exp_dir / "null_floor_checks.md"
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+
+    def _find(pattern: str) -> str | None:
+        m = re.search(pattern, text)
+        return m.group(1).strip() if m else None
+
+    alt_by_method: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("| `"):
+            parts = [p.strip() for p in line.strip().strip("|").split("|")]
+            if len(parts) >= 5:
+                alt_by_method[parts[0].strip("`")] = parts[4]
+
+    return {
+        "mc_ref": _find(r"`W2\(fresh i\.i\.d\., heldout_data\)`:\s*\*\*([^*]+)\*\*"),
+        "oracle": _find(r"`W2\(stratified oracle, heldout_data\)`:\s*\*\*([^*]+)\*\*"),
+        "alt_iid": _find(r"Fresh i\.i\.d\. baseline across[^:]+:\s*\*\*([^*]+)\*\*"),
+        "alt_by_method": alt_by_method,
+    }
+
+
 def summarize_experiment(args: argparse.Namespace) -> None:
     exp_dir = args.output_dir / args.exp
     cal_path = args.calibration or (args.output_dir / "calibration" / f"{args.exp}.json")
@@ -258,28 +285,50 @@ def summarize_experiment(args: argparse.Namespace) -> None:
         writer.writeheader()
         writer.writerows(records)
 
+    null_checks = _load_null_checks(exp_dir)
+    alt_by_method: dict[str, str] = (
+        null_checks["alt_by_method"] if null_checks is not None else {}
+    )
+    has_alt_w2 = any(r["method"] in alt_by_method for r in records)
+
     # Build Markdown table
     headers = [
         "Method",
         "Seeds",
         "Final W2",
         "Best W2",
-        "Iters to 1.5x Floor",
+        "Iters to 1.5x Ref",
         "Mode KL",
         "Within 3σ",
         "Var Ratio",
     ]
     if has_satellite:
         headers.append("Sat Mass")
+    if has_alt_w2:
+        headers.append("Multi-Heldout W2")
     headers.append("Time (s)")
 
     lines: list[str] = []
     if math.isfinite(w2_floor):
         lines.append(
-            f"# Experiment {args.exp} Summary (W2 null floor = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
+            f"# Experiment {args.exp} Summary (2-sample i.i.d. ref = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
         )
     else:
         lines.append(f"# Experiment {args.exp} Summary")
+
+    extra_info_lines: list[str] = []
+    if null_checks is not None:
+        if null_checks["mc_ref"]:
+            extra_info_lines.append(f"  MC i.i.d. ref vs. heldout : {null_checks['mc_ref']}")
+        if null_checks["oracle"]:
+            extra_info_lines.append(f"  Stratified oracle         : {null_checks['oracle']}")
+        if null_checks["alt_iid"]:
+            extra_info_lines.append(f"  Fresh heldouts i.i.d. ref : {null_checks['alt_iid']}")
+        if extra_info_lines:
+            lines.append("")
+            for info in extra_info_lines:
+                lines.append(f"- {info.strip()}")
+
     lines.append("")
     lines.append("| " + " | ".join(headers) + " |")
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
@@ -304,6 +353,8 @@ def summarize_experiment(args: argparse.Namespace) -> None:
         ]
         if has_satellite:
             base_cells.append(_fmt_ms(r["satellite_mass_mean"], r["satellite_mass_std"], ".4f"))
+        if has_alt_w2:
+            base_cells.append(alt_by_method.get(r["method"], "—"))
         base_cells.append(_fmt_ms(r["wall_clock_sec_mean"], r["wall_clock_sec_std"], ".1f"))
 
         label = _display_name(r["method"])
@@ -330,12 +381,14 @@ def summarize_experiment(args: argparse.Namespace) -> None:
         return " | ".join(cells)
 
     title = (
-        f"Experiment {args.exp} Summary (W2 null floor = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
+        f"Experiment {args.exp} Summary (2-sample i.i.d. ref = {w2_floor:.4f}, 1.5x = {threshold:.4f})"
         if math.isfinite(w2_floor)
         else f"Experiment {args.exp} Summary"
     )
     sep = "-+-".join("-" * w for w in widths)
     print(f"\n{title}")
+    for info in extra_info_lines:
+        print(info)
     print("=" * len(sep))
     print(_fmt_term_row(headers))
     print(sep)
