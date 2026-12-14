@@ -426,12 +426,16 @@ class VSNRScheduleCombiner(Combiner):
         ema_decay: float = 0.9,
         gated_fields: list[str] | None = None,
         gate_snr_threshold: float = 1.6,
+        anchor_fields: list[str] | None = None,
+        max_gated_weight: float = 1.0,
     ) -> None:
         super().__init__(fields, calibrations)
         self.delta = float(delta)
         self.ema_decay = float(ema_decay)
         self.gated_fields: set[str] = set(gated_fields or [])
         self.gate_snr_threshold = float(gate_snr_threshold)
+        self.anchor_fields: set[str] = set(anchor_fields or [])
+        self.max_gated_weight = float(max_gated_weight)
         self._ema_snrs: list[float] | None = None
 
     def combine(
@@ -530,6 +534,30 @@ class VSNRScheduleCombiner(Combiner):
             )
 
         weights = [e / total_excess for e in excess]
+        if self.gated_fields and self.anchor_fields and self.max_gated_weight < 1.0:
+            gated_sum = sum(
+                w for f, w in zip(self.fields, weights) if f.name in self.gated_fields
+            )
+            if gated_sum > self.max_gated_weight:
+                scale = self.max_gated_weight / gated_sum
+                redistributed = gated_sum - self.max_gated_weight
+                anchor_indices = [
+                    i for i, f in enumerate(self.fields) if f.name in self.anchor_fields
+                ]
+                if anchor_indices:
+                    weights = [
+                        w * scale if f.name in self.gated_fields else w
+                        for f, w in zip(self.fields, weights)
+                    ]
+                    anchor_excess = [excess[i] for i in anchor_indices]
+                    anchor_excess_sum = sum(anchor_excess)
+                    if anchor_excess_sum > 0.0:
+                        for i, ae in zip(anchor_indices, anchor_excess):
+                            weights[i] += redistributed * (ae / anchor_excess_sum)
+                    else:
+                        share = redistributed / float(len(anchor_indices))
+                        for i in anchor_indices:
+                            weights[i] += share
         contributions = [
             alpha_k * (ev.velocity / self.calibrations[f.name].sigma_v)
             for f, ev, alpha_k in zip(self.fields, evals, weights)
@@ -928,6 +956,8 @@ def build_combiner(
             ema_decay=float(method_cfg["ema_decay"]),
             gated_fields=method_cfg.get("gated_fields"),
             gate_snr_threshold=float(method_cfg.get("gate_snr_threshold", 1.6)),
+            anchor_fields=method_cfg.get("anchor_fields"),
+            max_gated_weight=float(method_cfg.get("max_gated_weight", 1.0)),
         )
     if kind == "potential_lse":
         return PotentialLSECombiner(
