@@ -1,0 +1,130 @@
+{
+  "experiment": "E",
+  "distribution": {
+    "name": "gaussian_circle_satellite_64d",
+    "dim": 64,
+    "num_modes": 8,
+    "radius": 4.0,
+    "sigma_mode": 0.25,
+    "center": [0.0, 0.0],
+    "satellite": {
+      "weight": 0.3,
+      "num_modes": 4,
+      "radius": 1.5,
+      "sigma_mode": 0.25,
+      "center": [14.0, 0.0]
+    },
+    "extra_dim_std": 0.05
+  },
+  "calibration": {
+    "num_pairs": 32,
+    "batch_size": 512,
+    "eval_samples": 2048,
+    "eval_pairs": 16,
+    "seed": 0
+  },
+  "generator": {
+    "noise_dim": 64,
+    "data_dim": 64,
+    "num_blocks": 4,
+    "width": 256,
+    "ema_decay": 0.999
+  },
+  "training": {
+    "num_iterations": 20000,
+    "batch_size_model": 512,
+    "batch_size_data": 512,
+    "lr": 0.0001,
+    "eta": 1.0,
+    "grad_clip_norm": null,
+    "drift_norm": "calibrated",
+    "eval_every": 250,
+    "eval_samples": 2048,
+    "eval_seed": 12345,
+    "save_sample_fracs": [0.0, 0.1, 0.25, 0.5, 1.0],
+    "save_checkpoint_fracs": [],
+    "compute_curl_2d": false,
+    "wandb_enabled": false,
+    "wandb_project": "adapt_velocity_field",
+    "device": "auto"
+  },
+  "fields": {
+    "w2_exact": {
+      "num_iter_max": 1000000
+    },
+    "swd_128": {
+      "num_projections": 1024
+    },
+    "sinkhorn_eps0.05": {
+      "eps": 0.05,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "sinkhorn_eps0.25": {
+      "eps": 0.25,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "sinkhorn_eps2.0": {
+      "eps": 2.0,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "energy": {
+      "delta": 1e-06,
+      "statistic": "u"
+    },
+    "imq": {
+      "sigmas": [0.25, 0.75, 2.0],
+      "statistic": "u"
+    },
+    "imq_wide": {
+      "sigmas": [0.25, 0.75, 2.0, 6.0, 20.0],
+      "statistic": "u"
+    },
+    "imq_s0.15": {
+      "sigmas": [0.25],
+      "statistic": "u"
+    },
+    "imq_s0.5": {
+      "sigmas": [0.75],
+      "statistic": "u"
+    },
+    "imq_s1.5": {
+      "sigmas": [2.0],
+      "statistic": "u"
+    },
+    "imq_s5.0": {
+      "sigmas": [6.0],
+      "statistic": "u"
+    },
+    "imq_s20.0": {
+      "sigmas": [20.0],
+      "statistic": "u"
+    },
+    "ms_tau0.1": {
+      "taus": [0.1],
+      "extra_softmax": false
+    },
+    "ms_tau0.5": {
+      "taus": [0.5],
+      "extra_softmax": false
+    },
+    "ms_tau2.0": {
+      "taus": [2.0],
+      "extra_softmax": false
+    },
+    "ms_multi": {
+      "taus": [0.1, 0.5, 2.0],
+      "extra_softmax": false
+    }
+  },
+  "eval_discrepancy_fields": ["energy", "imq_wide", "swd_128"],
+  "seeds": [0, 1, 2]
+}
