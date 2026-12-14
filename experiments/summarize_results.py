@@ -54,6 +54,11 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Output path prefix without extension (default: <output-dir>/<exp>/summary_table).",
     )
+    parser.add_argument(
+        "--include-running",
+        action="store_true",
+        help="Include in-progress runs that do not yet have checkpoint_final.pt.",
+    )
     return parser.parse_args()
 
 
@@ -93,23 +98,32 @@ def _display_name(method: str) -> str:
 
 
 def _discover_runs(
-    exp_dir: Path, requested_methods: list[str] | None
-) -> dict[str, list[Path]]:
+    exp_dir: Path,
+    requested_methods: list[str] | None,
+    *,
+    include_running: bool = False,
+) -> tuple[dict[str, list[Path]], int]:
     if not exp_dir.exists():
         raise FileNotFoundError(f"Experiment directory not found: {exp_dir}")
     runs: dict[str, list[Path]] = {}
+    skipped_running = 0
     for method_dir in sorted(p for p in exp_dir.iterdir() if p.is_dir()):
         method = method_dir.name
         if requested_methods is not None and method not in requested_methods:
             continue
-        seed_dirs = sorted(
+        all_seed_dirs = sorted(
             p
             for p in method_dir.iterdir()
             if p.is_dir() and p.name.startswith("seed") and (p / "eval_log.csv").exists()
         )
+        if include_running:
+            seed_dirs = all_seed_dirs
+        else:
+            seed_dirs = [p for p in all_seed_dirs if (p / "checkpoint_final.pt").exists()]
+            skipped_running += len(all_seed_dirs) - len(seed_dirs)
         if seed_dirs:
             runs[method] = seed_dirs
-    return runs
+    return runs, skipped_running
 
 
 def _load_w2_floor(cal_path: Path) -> float:
@@ -126,7 +140,14 @@ def summarize_experiment(args: argparse.Namespace) -> None:
     w2_floor = _load_w2_floor(cal_path)
     threshold = 1.5 * w2_floor if math.isfinite(w2_floor) else math.nan
 
-    runs = _discover_runs(exp_dir, args.methods)
+    runs, skipped_running = _discover_runs(
+        exp_dir, args.methods, include_running=args.include_running
+    )
+    if skipped_running:
+        print(
+            f"[Note] Skipped {skipped_running} still-running seed(s) without checkpoint_final.pt "
+            "(pass --include-running to include them)."
+        )
     if not runs:
         raise RuntimeError(f"No completed seed directories with eval_log.csv found in {exp_dir}")
 
