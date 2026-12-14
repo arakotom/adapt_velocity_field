@@ -144,6 +144,23 @@ class ExperimentManager:
             args.max_jobs = 1
 
         jobs = self.build_train_jobs(args)
+        if args.skip_existing:
+            out_root = (
+                args.output_dir
+                if args.output_dir.is_absolute()
+                else self.base_dir / args.output_dir
+            )
+            before = len(jobs)
+            jobs = [
+                j
+                for j in jobs
+                if not (
+                    out_root / j["exp"] / j["method"] / f"seed{j['seed']}" / "checkpoint_final.pt"
+                ).exists()
+            ]
+            skipped = before - len(jobs)
+            if skipped:
+                print(f"Skipping {skipped} already-completed jobs (found checkpoint_final.pt).")
         if args.max_jobs is not None:
             jobs = jobs[: args.max_jobs]
 
@@ -310,6 +327,11 @@ Examples:
         "--skip-calibration",
         action="store_true",
         help="Never submit a calibration job (assume calibration JSON already exists).",
+    )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Skip (method, seed) pairs that already have checkpoint_final.pt.",
     )
     parser.add_argument(
         "--test",
