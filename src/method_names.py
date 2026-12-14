@@ -1,0 +1,50 @@
+"""Canonical short display names and core method ordering shared across tables and plots."""
+
+from __future__ import annotations
+
+CORE_METHODS: list[str] = [
+    "vsnr_schedule_nosinkhorn_wide",
+    "vsnr_gated_drifting_centered",
+    "vsnr_gated_drifting_anchored",
+    "additive_sum_nosinkhorn_wide",
+    "imq_wide",
+    "energy",
+    "swd_128",
+    "ms_tau0.5",
+    "ms_multi",
+]
+
+SHORT_NAMES: dict[str, str] = {
+    "vsnr_schedule_nosinkhorn_wide": "VSNR",
+    "vsnr_gated_drifting_centered": "VSNR-Gated",
+    "vsnr_gated_drifting_anchored": "VSNR-Anchored",
+    "additive_sum_nosinkhorn_wide": "FixedSum",
+    "imq_wide": "IMQ-wide",
+    "imq": "IMQ",
+    "energy": "Energy",
+    "swd_128": "SWD",
+    "ms_tau0.5": "Drifting-0.5",
+    "ms_multi": "Drifting-multi",
+    "ms_tau0.1": "Drifting-0.1",
+    "ms_tau2.0": "Drifting-2.0",
+    "sinkhorn_eps0.25": "Sinkhorn",
+    "sinkhorn_eps0.05": "Sinkhorn-0.05",
+    "sinkhorn_eps2.0": "Sinkhorn-2.0",
+    "w2_exact": "W2-exact",
+    "vsnr_schedule_4field": "VSNR-4field",
+    "vsnr_schedule": "VSNR-Sinkhorn",
+    "vsnr_schedule_nosinkhorn": "VSNR-narrow",
+    "vsnr_gated_drifting": "VSNR-Gated-unanchored",
+    "additive_sum": "FixedSum-Sinkhorn",
+    "additive_sum_4field": "FixedSum-4field",
+    "hand_schedule": "HandSchedule",
+}
+
+
+def short_name(method: str) -> str:
+    """Return the canonical short display name for a config method key."""
+    if method in SHORT_NAMES:
+        return SHORT_NAMES[method]
+    if method.startswith("ms_"):
+        return "Drifting-" + method[3:]
+    return method
