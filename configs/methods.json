@@ -154,6 +154,17 @@
     "delta": 0.1,
     "ema_decay": 0.9
   },
+  "vsnr_gated_drifting_centered": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "imq_wide", "swd_128", "ms_tau0.5"],
+    "gated_fields": ["ms_tau0.5"],
+    "anchor_fields": ["energy", "imq_wide"],
+    "gate_snr_threshold": 1.6,
+    "max_gated_weight": 0.25,
+    "center_gated": true,
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
   "potential_lse_beta0.3_p": {
     "combiner": "potential_lse",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"],

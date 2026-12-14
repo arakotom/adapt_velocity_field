@@ -428,6 +428,7 @@ class VSNRScheduleCombiner(Combiner):
         gate_snr_threshold: float = 1.6,
         anchor_fields: list[str] | None = None,
         max_gated_weight: float = 1.0,
+        center_gated: bool = False,
     ) -> None:
         super().__init__(fields, calibrations)
         self.delta = float(delta)
@@ -436,6 +437,7 @@ class VSNRScheduleCombiner(Combiner):
         self.gate_snr_threshold = float(gate_snr_threshold)
         self.anchor_fields: set[str] = set(anchor_fields or [])
         self.max_gated_weight = float(max_gated_weight)
+        self.center_gated = bool(center_gated)
         self._ema_snrs: list[float] | None = None
 
     def combine(
@@ -451,6 +453,7 @@ class VSNRScheduleCombiner(Combiner):
     ) -> CombinerResult:
         del iteration, total_iterations
         evals = []
+        velocities: list[Tensor] = []
         snr_list: list[float] = []
         snrs: dict[str, float] = {}
         z_scores: dict[str, float] = {}
@@ -466,7 +469,12 @@ class VSNRScheduleCombiner(Combiner):
                 need_value=f.has_discrepancy,
             )
             evals.append(ev)
-            snr_k = _rms_norm(ev.velocity) / cal.sigma_v
+            vel = ev.velocity
+            if self.center_gated and f.name in self.gated_fields and query_is_model:
+                # Remove spurious net global drift from non-conservative local refiners.
+                vel = vel - vel.mean(dim=0, keepdim=True)
+            velocities.append(vel)
+            snr_k = _rms_norm(vel) / cal.sigma_v
             snr_list.append(snr_k)
             snrs[f.name] = snr_k
             if (
@@ -559,8 +567,8 @@ class VSNRScheduleCombiner(Combiner):
                         for i in anchor_indices:
                             weights[i] += share
         contributions = [
-            alpha_k * (ev.velocity / self.calibrations[f.name].sigma_v)
-            for f, ev, alpha_k in zip(self.fields, evals, weights)
+            alpha_k * (vel / self.calibrations[f.name].sigma_v)
+            for f, vel, alpha_k in zip(self.fields, velocities, weights)
         ]
         total_v = sum(contributions[1:], contributions[0])
         shares_dict, pw_shares = _compute_effective_shares(contributions, self.field_names)
@@ -958,6 +966,7 @@ def build_combiner(
             gate_snr_threshold=float(method_cfg.get("gate_snr_threshold", 1.6)),
             anchor_fields=method_cfg.get("anchor_fields"),
             max_gated_weight=float(method_cfg.get("max_gated_weight", 1.0)),
+            center_gated=bool(method_cfg.get("center_gated", False)),
         )
     if kind == "potential_lse":
         return PotentialLSECombiner(
