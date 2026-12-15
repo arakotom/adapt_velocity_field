@@ -47,6 +47,14 @@
     "combiner": "single",
     "fields": ["ms_multi"]
   },
+  "ms_wide": {
+    "combiner": "single",
+    "fields": ["ms_wide"]
+  },
+  "ms_wide_doubly": {
+    "combiner": "single",
+    "fields": ["ms_wide_doubly"]
+  },
   "additive_sum": {
     "combiner": "additive_sum",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"]

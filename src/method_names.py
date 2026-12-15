@@ -12,6 +12,8 @@ CORE_METHODS: list[str] = [
     "swd_128",
     "ms_tau0.5",
     "ms_multi",
+    "ms_wide",
+    "ms_wide_doubly",
 ]
 
 SHORT_NAMES: dict[str, str] = {
@@ -25,6 +27,8 @@ SHORT_NAMES: dict[str, str] = {
     "swd_128": "SWD",
     "ms_tau0.5": "Drifting-0.5",
     "ms_multi": "Drifting-multi",
+    "ms_wide": "Drifting-wide",
+    "ms_wide_doubly": "Drifting-wide-2x",
     "ms_tau0.1": "Drifting-0.1",
     "ms_tau2.0": "Drifting-2.0",
     "sinkhorn_eps0.25": "Sinkhorn",

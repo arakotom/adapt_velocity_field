@@ -123,6 +123,14 @@
     "ms_multi": {
       "taus": [0.1, 0.5, 2.0],
       "extra_softmax": false
+    },
+    "ms_wide": {
+      "taus": [0.25, 0.75, 2.0, 6.0, 20.0],
+      "extra_softmax": false
+    },
+    "ms_wide_doubly": {
+      "taus": [0.25, 0.75, 2.0, 6.0, 20.0],
+      "extra_softmax": true
     }
   },
   "eval_discrepancy_fields": ["energy", "imq_wide", "swd_128"],

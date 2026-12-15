@@ -117,6 +117,14 @@
     "ms_multi": {
       "taus": [0.1, 0.5, 2.0],
       "extra_softmax": false
+    },
+    "ms_wide": {
+      "taus": [1.0, 2.5, 5.0, 10.0, 25.0],
+      "extra_softmax": false
+    },
+    "ms_wide_doubly": {
+      "taus": [1.0, 2.5, 5.0, 10.0, 25.0],
+      "extra_softmax": true
     }
   },
   "eval_discrepancy_fields": ["energy", "sinkhorn_eps0.25", "imq", "swd_128"],
