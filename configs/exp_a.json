@@ -129,6 +129,30 @@
     "ms_multi_doubly": {
       "taus": [0.1, 0.5, 2.0],
       "extra_softmax": true
+    },
+    "ms_2x_t0.1": {
+      "taus": [0.1],
+      "extra_softmax": true
+    },
+    "ms_2x_t0.5": {
+      "taus": [0.5],
+      "extra_softmax": true
+    },
+    "ms_2x_t2.0": {
+      "taus": [2.0],
+      "extra_softmax": true
+    },
+    "ms_2x_t6.0": {
+      "taus": [6.0],
+      "extra_softmax": true
+    },
+    "ms_2x_t20.0": {
+      "taus": [20.0],
+      "extra_softmax": true
+    },
+    "ms_wide5_doubly": {
+      "taus": [0.1, 0.5, 2.0, 6.0, 20.0],
+      "extra_softmax": true
     }
   },
   "eval_discrepancy_fields": ["energy", "sinkhorn_eps0.25", "imq", "swd_128"],

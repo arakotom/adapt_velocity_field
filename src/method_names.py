@@ -8,6 +8,8 @@ CORE_METHODS: list[str] = [
     "vsnr_gated_drifting_anchored",
     "vsnr_gated_drifting_2x",
     "vsnr_with_drifting_2x",
+    "vsnr_drifting_multi_2x",
+    "vsnr_drifting_wide_2x",
     "additive_sum_nosinkhorn_wide",
     "imq_wide",
     "energy",
@@ -17,6 +19,7 @@ CORE_METHODS: list[str] = [
     "ms_wide",
     "ms_wide_doubly",
     "ms_multi_doubly",
+    "ms_wide5_doubly",
 ]
 
 SHORT_NAMES: dict[str, str] = {
@@ -25,6 +28,8 @@ SHORT_NAMES: dict[str, str] = {
     "vsnr_gated_drifting_anchored": "VSNR-Anchored",
     "vsnr_gated_drifting_2x": "VSNR-Gated-2x",
     "vsnr_with_drifting_2x": "VSNR-2x",
+    "vsnr_drifting_multi_2x": "VSNR-Drift-3",
+    "vsnr_drifting_wide_2x": "VSNR-Drift-5",
     "additive_sum_nosinkhorn_wide": "FixedSum",
     "imq_wide": "IMQ-wide",
     "imq": "IMQ",
@@ -35,6 +40,7 @@ SHORT_NAMES: dict[str, str] = {
     "ms_wide": "Drifting-wide",
     "ms_wide_doubly": "Drifting-wide-2x",
     "ms_multi_doubly": "Drifting-multi-2x",
+    "ms_wide5_doubly": "Drifting-5-2x",
     "ms_tau0.1": "Drifting-0.1",
     "ms_tau2.0": "Drifting-2.0",
     "sinkhorn_eps0.25": "Sinkhorn",

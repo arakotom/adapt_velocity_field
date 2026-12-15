@@ -59,6 +59,10 @@
     "combiner": "single",
     "fields": ["ms_multi_doubly"]
   },
+  "ms_wide5_doubly": {
+    "combiner": "single",
+    "fields": ["ms_wide5_doubly"]
+  },
   "additive_sum": {
     "combiner": "additive_sum",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"]
@@ -191,6 +195,18 @@
   "vsnr_with_drifting_2x": {
     "combiner": "vsnr_schedule",
     "fields": ["energy", "imq_wide", "swd_128", "ms_multi_doubly"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
+  "vsnr_drifting_multi_2x": {
+    "combiner": "vsnr_schedule",
+    "fields": ["ms_2x_t0.1", "ms_2x_t0.5", "ms_2x_t2.0"],
+    "delta": 0.1,
+    "ema_decay": 0.9
+  },
+  "vsnr_drifting_wide_2x": {
+    "combiner": "vsnr_schedule",
+    "fields": ["ms_2x_t0.1", "ms_2x_t0.5", "ms_2x_t2.0", "ms_2x_t6.0", "ms_2x_t20.0"],
     "delta": 0.1,
     "ema_decay": 0.9
   },
