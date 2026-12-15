@@ -330,7 +330,7 @@ Examples:
         "--exp",
         type=str,
         default="B",
-        choices=["A", "B", "C", "D", "E"],
+        choices=["A", "B", "C", "D", "E", "F"],
         help="Experiment to run (default: B).",
     )
     parser.add_argument(

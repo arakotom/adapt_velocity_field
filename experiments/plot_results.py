@@ -52,7 +52,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Plot results, heatmaps, and summary tables from saved drifting runs."
     )
-    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E"])
+    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F"])
     parser.add_argument("--output_dir", type=Path, default=Path("outputs"))
     parser.add_argument("--figures_dir", type=Path, default=None)
     parser.add_argument(
