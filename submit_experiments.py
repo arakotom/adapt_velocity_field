@@ -114,11 +114,17 @@ class ExperimentManager:
         cli_args: list[str],
         slurm_job_name: str,
         dependency_job_id: str | None = None,
+        dependency_job_ids: list[str] | None = None,
     ) -> str | None:
         """Submit a single job to SLURM via sbatch."""
         cmd = ["sbatch", "--job-name", slurm_job_name]
+        deps: list[str] = []
         if dependency_job_id is not None:
-            cmd.extend(["--dependency", f"afterok:{dependency_job_id}"])
+            deps.append(dependency_job_id)
+        if dependency_job_ids:
+            deps.extend(dependency_job_ids)
+        if deps:
+            cmd.extend(["--dependency", "afterok:" + ":".join(deps)])
         cmd.append(str(self.slurm_script))
         cmd.extend(cli_args)
 
@@ -204,6 +210,7 @@ class ExperimentManager:
         print(f"Submitting {len(jobs)} training jobs for Experiment {args.exp}...")
         print("=" * 80)
 
+        train_job_ids: list[str] = []
         for idx, job in enumerate(jobs, start=1):
             if args.dry_run:
                 dep_str = f" --dependency afterok:{cal_job_id}" if cal_job_id else ""
@@ -219,6 +226,7 @@ class ExperimentManager:
                 )
                 if job_id is not None:
                     self.job_ids.append(job_id)
+                    train_job_ids.append(job_id)
                     self.experiment_log.append(
                         {
                             "type": "train",
@@ -238,6 +246,43 @@ class ExperimentManager:
                         f"Job {idx:02d}/{len(jobs):02d}: {job['job_name']} "
                         f"(ID: {job_id}){dep_note}"
                     )
+
+        if args.build_results:
+            res_args = [
+                "experiments/build_results.py",
+                "--exps",
+                args.exp,
+                "--output-dir",
+                str(args.output_dir),
+            ]
+            res_name = f"res_exp{args.exp}"
+            if args.dry_run:
+                dep_str = " --dependency afterok:<TRAIN_JOB_IDS>" if jobs else ""
+                print(
+                    f"[Results] sbatch --job-name {res_name}{dep_str} "
+                    f"{self.slurm_script.name} {shlex.join(res_args)}"
+                )
+            else:
+                res_id = self.submit_job(
+                    res_args,
+                    res_name,
+                    dependency_job_ids=train_job_ids or None,
+                )
+                if res_id is not None:
+                    self.job_ids.append(res_id)
+                    self.experiment_log.append(
+                        {
+                            "type": "build_results",
+                            "exp": args.exp,
+                            "job_name": res_name,
+                            "job_id": res_id,
+                            "dependencies": train_job_ids,
+                            "cli_args": res_args,
+                            "submitted_at": datetime.now().isoformat(),
+                        }
+                    )
+                    dep_note = f" (after {len(train_job_ids)} train jobs)" if train_job_ids else ""
+                    print(f"Results job: {res_name} (ID: {res_id}){dep_note}")
 
         if not args.dry_run:
             self.save_experiment_log(args.exp)
@@ -327,6 +372,11 @@ Examples:
         "--skip-calibration",
         action="store_true",
         help="Never submit a calibration job (assume calibration JSON already exists).",
+    )
+    parser.add_argument(
+        "--build-results",
+        action="store_true",
+        help="Chain a final experiments/build_results.py job via afterok once all training jobs finish.",
     )
     parser.add_argument(
         "--skip-existing",

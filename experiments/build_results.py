@@ -77,6 +77,16 @@ def parse_args() -> argparse.Namespace:
         default=2026,
         help="Random seed for fresh heldouts and stratified oracle draws.",
     )
+    parser.add_argument(
+        "--from-csv",
+        action="store_true",
+        help="Read existing outputs/<EXP>/results_table.csv directly without recomputing from .npy files.",
+    )
+    parser.add_argument(
+        "--recompute",
+        action="store_true",
+        help="Ignore cached results_table.csv / results_table.meta.json and recompute everything from scratch.",
+    )
     return parser.parse_args()
 
 
@@ -202,6 +212,82 @@ def _render_aligned_table(
     return "\n".join(out)
 
 
+_INT_FIELDS = {"n_seeds", "n_reached"}
+_STR_FIELDS = {"method", "short_name"}
+_BOOL_FIELDS = {"collapsed"}
+
+
+def _load_cached_csv(csv_path: Path) -> dict[str, dict[str, Any]]:
+    """Load previously computed per-method rows from results_table.csv."""
+    if not csv_path.exists():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    with csv_path.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            method = row.get("method", "").strip()
+            if not method:
+                continue
+            rec: dict[str, Any] = {}
+            for k, v in row.items():
+                if k in _STR_FIELDS:
+                    rec[k] = v
+                elif k in _INT_FIELDS:
+                    rec[k] = int(float(v)) if v not in ("", "None", "nan", "NaN") else 0
+                elif k in _BOOL_FIELDS:
+                    rec[k] = str(v).strip().lower() in ("true", "1", "yes")
+                else:
+                    rec[k] = _parse_float(v)
+            rec["short_name"] = short_name(method)
+            out[method] = rec
+    return out
+
+
+def _load_cached_meta(
+    exp_dir: Path,
+    cached_rows: dict[str, dict[str, Any]],
+    args: argparse.Namespace,
+) -> dict[str, Any] | None:
+    """Load cached reference statistics from results_table.meta.json (or fall back to CSV/MD)."""
+    meta_path = exp_dir / "results_table.meta.json"
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if args.from_csv or (
+                meta.get("seed") == args.seed
+                and meta.get("num_heldout") == args.num_heldout
+            ):
+                return meta
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    if not cached_rows:
+        return None
+
+    # Fallback for pre-existing results_table.csv generated before results_table.meta.json existed.
+    first = next(iter(cached_rows.values()))
+    oracle_m = first["w2_mean"] - first["gap_to_oracle"]
+    info_lines: list[str] = []
+    md_path = exp_dir / "results_table.md"
+    if md_path.exists():
+        for line in md_path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("- "):
+                info_lines.append(line[2:].strip())
+    return {
+        "seed": args.seed,
+        "num_heldout": args.num_heldout,
+        "oracle_mean": oracle_m,
+        "oracle_std": math.nan,
+        "iid_mean": math.nan,
+        "iid_std": math.nan,
+        "tn_vr_mean": math.nan,
+        "tn_vr_std": math.nan,
+        "tn_bw_mean": math.nan,
+        "tn_bw_std": math.nan,
+        "info_lines": info_lines,
+        "from_fallback": True,
+    }
+
+
 def evaluate_experiment(
     exp: str,
     args: argparse.Namespace,
@@ -225,66 +311,135 @@ def evaluate_experiment(
         w2_ref = _parse_float(str(cal_data.get("w2_null_mean", "nan")))
     threshold = 1.5 * w2_ref if math.isfinite(w2_ref) else math.nan
 
-    rng = torch.Generator(device="cpu").manual_seed(args.seed)
+    csv_path = exp_dir / "results_table.csv"
+    md_path = exp_dir / "results_table.md"
+    meta_path = exp_dir / "results_table.meta.json"
+    use_cache = not args.recompute
+    cached_by_method = _load_cached_csv(csv_path) if use_cache else {}
+    csv_mtime = csv_path.stat().st_mtime if csv_path.exists() else -1.0
+    cached_meta = _load_cached_meta(exp_dir, cached_by_method, args) if use_cache else None
 
-    # Fresh heldouts in the 2D structured plane (equals full space for 2D exps A/B/C).
-    heldouts_2d = [
-        dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)[:, :2]
-        for _ in range(args.num_heldout)
-    ]
+    # Determine which methods can be reused from CSV vs. which must be evaluated from .npy.
+    reusable_records: dict[str, dict[str, Any]] = {}
+    to_eval: list[tuple[str, list[Path]]] = []
 
-    # 2D Stratified Oracle across the exact same K fresh heldouts (5 draws per heldout).
-    oracle_2d_per_h = [
-        float(
-            np.mean(
-                [
-                    compute_w2(_sample_stratified_2d(dist, eval_samples, rng), h)
-                    for _ in range(5)
-                ]
+    if args.from_csv:
+        if not cached_by_method:
+            print(f"[Skip] No cached CSV found for Exp {exp}: {csv_path}", flush=True)
+            return None
+        for method in args.methods:
+            if method in cached_by_method:
+                reusable_records[method] = cached_by_method[method]
+    else:
+        for method in args.methods:
+            mdir = exp_dir / method
+            if not mdir.exists():
+                continue
+            seed_dirs = sorted(
+                p
+                for p in mdir.iterdir()
+                if p.is_dir()
+                and p.name.startswith("seed")
+                and (p / "samples_pct100.npy").exists()
+                and (p / "checkpoint_final.pt").exists()
             )
-        )
-        for h in heldouts_2d
-    ]
-    oracle_m, oracle_s = _mean_std(oracle_2d_per_h)
+            if not seed_dirs:
+                continue
+            cached = cached_by_method.get(method)
+            newest_sample_mtime = max((p / "samples_pct100.npy").stat().st_mtime for p in seed_dirs)
+            need_resamp = args.num_resamples > 0 and (
+                cached is None or not math.isfinite(cached.get("resamp_w2_mean", math.nan))
+            )
+            if (
+                cached is not None
+                and cached.get("n_seeds") == len(seed_dirs)
+                and newest_sample_mtime <= csv_mtime + 1.0
+                and not need_resamp
+            ):
+                reusable_records[method] = cached
+            else:
+                to_eval.append((method, seed_dirs))
 
-    # Fresh i.i.d. reference in 2D across the same K fresh heldouts.
-    iid_2d_per_h = [
-        compute_w2(
-            dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)[:, :2],
-            h,
-        )
-        for h in heldouts_2d
-    ]
-    iid_m, iid_s = _mean_std(iid_2d_per_h)
+    if not reusable_records and not to_eval:
+        return None
 
-    # True-sample 62D noise reference for high-D experiments.
-    tn_vr_m = tn_vr_s = tn_bw_m = tn_bw_s = math.nan
-    if is_highd:
-        vrs, bws = [], []
-        for _ in range(10):
-            y_true = dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32).numpy()
-            vr, bw = _noise_block_metrics(y_true, sigma_extra)
-            vrs.append(vr)
-            bws.append(bw)
-        tn_vr_m, tn_vr_s = _mean_std(vrs)
-        tn_bw_m, tn_bw_s = _mean_std(bws)
+    # Compute heldouts and references only when needed.
+    heldouts_2d: list[torch.Tensor] = []
+    rng = torch.Generator(device="cpu").manual_seed(args.seed)
+    need_refs = cached_meta is None or (bool(to_eval) and cached_meta.get("from_fallback", False))
+
+    if to_eval or need_refs:
+        heldouts_2d = [
+            dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)[:, :2]
+            for _ in range(args.num_heldout)
+        ]
+
+    if not need_refs and cached_meta is not None:
+        oracle_m = float(cached_meta["oracle_mean"])
+        oracle_s = _parse_float(str(cached_meta.get("oracle_std", "nan")))
+        iid_m = _parse_float(str(cached_meta.get("iid_mean", "nan")))
+        iid_s = _parse_float(str(cached_meta.get("iid_std", "nan")))
+        tn_vr_m = _parse_float(str(cached_meta.get("tn_vr_mean", "nan")))
+        tn_vr_s = _parse_float(str(cached_meta.get("tn_vr_std", "nan")))
+        tn_bw_m = _parse_float(str(cached_meta.get("tn_bw_mean", "nan")))
+        tn_bw_s = _parse_float(str(cached_meta.get("tn_bw_std", "nan")))
+    else:
+        # 2D Stratified Oracle across the exact same K fresh heldouts (5 draws per heldout).
+        oracle_2d_per_h = [
+            float(
+                np.mean(
+                    [
+                        compute_w2(_sample_stratified_2d(dist, eval_samples, rng), h)
+                        for _ in range(5)
+                    ]
+                )
+            )
+            for h in heldouts_2d
+        ]
+        oracle_m, oracle_s = _mean_std(oracle_2d_per_h)
+
+        # Fresh i.i.d. reference in 2D across the same K fresh heldouts.
+        iid_2d_per_h = [
+            compute_w2(
+                dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32)[:, :2],
+                h,
+            )
+            for h in heldouts_2d
+        ]
+        iid_m, iid_s = _mean_std(iid_2d_per_h)
+
+        # True-sample 62D noise reference for high-D experiments.
+        tn_vr_m = tn_vr_s = tn_bw_m = tn_bw_s = math.nan
+        if is_highd:
+            vrs, bws = [], []
+            for _ in range(10):
+                y_true = dist.sample(eval_samples, generator=rng, device="cpu", dtype=torch.float32).numpy()
+                vr, bw = _noise_block_metrics(y_true, sigma_extra)
+                vrs.append(vr)
+                bws.append(bw)
+            tn_vr_m, tn_vr_s = _mean_std(vrs)
+            tn_bw_m, tn_bw_s = _mean_std(bws)
+
+    if reusable_records:
+        if to_eval:
+            print(
+                f"[Exp {exp}] Reusing {len(reusable_records)} cached methods from {csv_path}; "
+                f"evaluating {len(to_eval)} new/updated...",
+                flush=True,
+            )
+        else:
+            print(
+                f"[Exp {exp}] Loaded {len(reusable_records)} methods from {csv_path} (no recomputation needed).",
+                flush=True,
+            )
 
     records: list[dict[str, Any]] = []
-    for method in args.methods:
-        mdir = exp_dir / method
-        if not mdir.exists():
-            continue
-        seed_dirs = sorted(
-            p
-            for p in mdir.iterdir()
-            if p.is_dir()
-            and p.name.startswith("seed")
-            and (p / "samples_pct100.npy").exists()
-            and (p / "checkpoint_final.pt").exists()
-        )
-        if not seed_dirs:
-            continue
+    for rec in reusable_records.values():
+        rec_copy = dict(rec)
+        rec_copy["gap_to_oracle"] = rec_copy["w2_mean"] - oracle_m
+        records.append(rec_copy)
 
+    for method, seed_dirs in to_eval:
         print(f"[Exp {exp}] Evaluating {short_name(method)} ({len(seed_dirs)} seeds)...", flush=True)
 
         w2_2d_seeds: list[float] = []
@@ -444,17 +599,25 @@ def evaluate_experiment(
 
     kind_desc = f"64D Decomposed (sigma_extra={sigma_extra})" if is_highd else "2D Multi-Heldout"
     title = f"Experiment {exp} — {kind_desc} (K={args.num_heldout} fresh heldouts)"
-    info_lines = [
-        f"Stratified Oracle (2D, K={args.num_heldout}) : {oracle_m:.4f} ± {oracle_s:.4f}",
-        f"Fresh i.i.d. Ref  (2D, K={args.num_heldout}) : {iid_m:.4f} ± {iid_s:.4f}",
-    ]
-    if math.isfinite(w2_ref):
-        info_lines.append(f"2-sample Calib Ref (full dim) : {w2_ref:.4f} (1.5x = {threshold:.4f})")
-    if is_highd:
-        info_lines.append(
-            f"True 62D Noise Ref            : Var Ratio = {tn_vr_m:.3f} ± {tn_vr_s:.3f}, "
-            f"Bures-W2 = {tn_bw_m:.4f} ± {tn_bw_s:.4f}"
-        )
+    used_fallback_refs = (
+        (not need_refs)
+        and (cached_meta is not None)
+        and bool(cached_meta.get("from_fallback", False))
+    )
+    if used_fallback_refs and cached_meta is not None and cached_meta.get("info_lines"):
+        info_lines = list(cached_meta["info_lines"])
+    else:
+        info_lines = [
+            f"Stratified Oracle (2D, K={args.num_heldout}) : {_fmt_ms(oracle_m, oracle_s)}",
+            f"Fresh i.i.d. Ref  (2D, K={args.num_heldout}) : {_fmt_ms(iid_m, iid_s)}",
+        ]
+        if math.isfinite(w2_ref):
+            info_lines.append(f"2-sample Calib Ref (full dim) : {w2_ref:.4f} (1.5x = {threshold:.4f})")
+        if is_highd and math.isfinite(tn_vr_m):
+            info_lines.append(
+                f"True 62D Noise Ref            : Var Ratio = {tn_vr_m:.3f} ± {tn_vr_s:.3f}, "
+                f"Bures-W2 = {tn_bw_m:.4f} ± {tn_bw_s:.4f}"
+            )
 
     term_table = _render_aligned_table(title, info_lines, headers, plain_rows)
     print(term_table, flush=True)
@@ -469,14 +632,27 @@ def evaluate_experiment(
         md_lines.append("| " + " | ".join(row) + " |")
     md_text = "\n".join(md_lines) + "\n"
 
-    md_path = exp_dir / "results_table.md"
-    csv_path = exp_dir / "results_table.csv"
-    md_path.write_text(md_text, encoding="utf-8")
-    with csv_path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(records[0].keys()))
-        writer.writeheader()
-        writer.writerows(records)
-    print(f"Saved: {md_path} and {csv_path}", flush=True)
+    if to_eval or args.recompute or not csv_path.exists():
+        md_path.write_text(md_text, encoding="utf-8")
+        with csv_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(records[0].keys()))
+            writer.writeheader()
+            writer.writerows(records)
+        if not used_fallback_refs:
+            meta_payload = {
+                "seed": args.seed,
+                "num_heldout": args.num_heldout,
+                "oracle_mean": oracle_m,
+                "oracle_std": oracle_s if math.isfinite(oracle_s) else None,
+                "iid_mean": iid_m if math.isfinite(iid_m) else None,
+                "iid_std": iid_s if math.isfinite(iid_s) else None,
+                "tn_vr_mean": tn_vr_m if math.isfinite(tn_vr_m) else None,
+                "tn_vr_std": tn_vr_s if math.isfinite(tn_vr_s) else None,
+                "tn_bw_mean": tn_bw_m if math.isfinite(tn_bw_m) else None,
+                "tn_bw_std": tn_bw_s if math.isfinite(tn_bw_s) else None,
+            }
+            meta_path.write_text(json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
+        print(f"Saved: {md_path} and {csv_path}", flush=True)
 
     return {
         "exp": exp,
@@ -566,12 +742,11 @@ def main() -> None:
     if len(exp_results) >= 2:
         regret_md = build_regret_table(exp_results, args)
         md_sections.append(regret_md)
-    for res in exp_results:
-        md_sections.append(res["md_text"])
-
-    combined_path = args.output_dir / "all_results.md"
-    combined_path.write_text("\n".join(md_sections), encoding="utf-8")
-    print(f"\nSaved combined Markdown report to: {combined_path}")
+        for res in exp_results:
+            md_sections.append(res["md_text"])
+        combined_path = args.output_dir / "all_results.md"
+        combined_path.write_text("\n".join(md_sections), encoding="utf-8")
+        print(f"\nSaved combined Markdown report to: {combined_path}")
 
 
 if __name__ == "__main__":
