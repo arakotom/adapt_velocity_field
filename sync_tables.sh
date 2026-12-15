@@ -45,6 +45,7 @@ RSYNC_ARGS=(
     --include='null_floor_checks.md'
     --include='null_floor_checks.json'
     --include='null_floor_summary.md'
+    --include='highd_decomposed.*'
 )
 
 if [ "$WITH_TRAIN_LOG" = true ]; then
