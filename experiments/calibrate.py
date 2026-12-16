@@ -50,7 +50,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Calibrate velocity noise floor, scalar null floor, potential scale, and W2 floor."
     )
-    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F"])
+    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G"])
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--device", type=str, default=None)
