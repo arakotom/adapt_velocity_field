@@ -36,6 +36,7 @@ def build_field(field_name: str, fields_cfg: dict[str, Any]) -> Field:
             scaling_ratio=float(cfg["scaling_ratio"]),
             iters_per_scale=int(cfg["iters_per_scale"]),
             max_iters_final=int(cfg["max_iters_final"]),
+            use_eps_scaling=bool(cfg.get("use_eps_scaling", True)),
         )
     if field_name == "energy":
         return EnergyDistanceField(

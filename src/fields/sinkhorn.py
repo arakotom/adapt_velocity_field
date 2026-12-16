@@ -31,6 +31,7 @@ def _solve_sinkhorn_qp(
     scaling_ratio: float,
     iters_per_scale: int,
     max_iters_final: int,
+    use_eps_scaling: bool = True,
 ) -> tuple[Tensor, Tensor, int, float]:
     """Solve log-domain Sinkhorn duals ``(f, g)`` for ``(q, p)`` using eps-scaling (Spec §1.4).
 
@@ -55,7 +56,7 @@ def _solve_sinkhorn_qp(
     cost_reduced = cost_reduced - col_min[None, :]
 
     c_max = float(cost_reduced.max().item()) if cost_reduced.numel() > 0 else eps
-    schedule = _build_eps_schedule(c_max, eps, scaling_ratio)
+    schedule = _build_eps_schedule(c_max, eps, scaling_ratio) if use_eps_scaling else [eps]
 
     f = torch.zeros(n, device=device, dtype=dtype)
     g = torch.zeros(m, device=device, dtype=dtype)
@@ -96,6 +97,7 @@ def _solve_sinkhorn_sym(
     scaling_ratio: float,
     iters_per_scale: int,
     max_iters_final: int,
+    use_eps_scaling: bool = True,
 ) -> tuple[Tensor, int, float]:
     """Solve symmetric log-domain Sinkhorn dual ``p`` for ``(q, q)`` with damped updates (Spec §1.4).
 
@@ -108,7 +110,7 @@ def _solve_sinkhorn_sym(
     a_unif = 1.0 / float(n)
 
     c_max = float(cost_xx.max().item()) if cost_xx.numel() > 0 else eps
-    schedule = _build_eps_schedule(c_max, eps, scaling_ratio)
+    schedule = _build_eps_schedule(c_max, eps, scaling_ratio) if use_eps_scaling else [eps]
 
     p = torch.zeros(n, device=device, dtype=dtype)
     total_iters = 0
@@ -222,6 +224,7 @@ class SinkhornField(Field):
         scaling_ratio: float = 0.5,
         iters_per_scale: int = 10,
         max_iters_final: int = 2000,
+        use_eps_scaling: bool = True,
     ) -> None:
         super().__init__(name=name)
         self.eps = float(eps)
@@ -229,6 +232,7 @@ class SinkhornField(Field):
         self.scaling_ratio = float(scaling_ratio)
         self.iters_per_scale = int(iters_per_scale)
         self.max_iters_final = int(max_iters_final)
+        self.use_eps_scaling = bool(use_eps_scaling)
 
     def _solve_duals(
         self,
@@ -251,6 +255,7 @@ class SinkhornField(Field):
             self.scaling_ratio,
             self.iters_per_scale,
             self.max_iters_final,
+            use_eps_scaling=self.use_eps_scaling,
         )
         f_qq, iters_qq, err_qq = _solve_sinkhorn_sym(
             cost_qq,
@@ -259,6 +264,7 @@ class SinkhornField(Field):
             self.scaling_ratio,
             self.iters_per_scale,
             self.max_iters_final,
+            use_eps_scaling=self.use_eps_scaling,
         )
 
         f_pp: Tensor | None = None
@@ -273,6 +279,7 @@ class SinkhornField(Field):
                 self.scaling_ratio,
                 self.iters_per_scale,
                 self.max_iters_final,
+                use_eps_scaling=self.use_eps_scaling,
             )
 
         self.last_info = {

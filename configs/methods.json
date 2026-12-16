@@ -19,6 +19,10 @@
     "combiner": "single",
     "fields": ["sinkhorn_eps2.0"]
   },
+  "sinkhorn_eps0.01_100": {
+    "combiner": "single",
+    "fields": ["sinkhorn_eps0.01_100"]
+  },
   "energy": {
     "combiner": "single",
     "fields": ["energy"]
