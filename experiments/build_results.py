@@ -656,10 +656,22 @@ def evaluate_experiment(
 
     return {
         "exp": exp,
+        "is_highd": is_highd,
         "oracle_mean": oracle_m,
+        "tn_bw_mean": tn_bw_m,
         "records": records,
         "md_text": md_text,
     }
+
+
+def _regret_metric(rec: dict[str, Any], is_highd: bool) -> float:
+    """Return 2D Multi-H W2 for 2D exps, or product-measure sqrt(W2_2D^2 + Bures^2) for 64D."""
+    w2 = float(rec["w2_mean"])
+    if is_highd:
+        bw = float(rec.get("noise_bw_mean", math.nan))
+        if math.isfinite(bw):
+            return math.hypot(w2, bw)
+    return w2
 
 
 def build_regret_table(
@@ -670,12 +682,17 @@ def build_regret_table(
     exps = [r["exp"] for r in exp_results]
     best_w2: dict[str, float] = {}
     oracle_map: dict[str, float] = {}
+    highd_map: dict[str, bool] = {}
     by_method: dict[str, dict[str, dict[str, Any]]] = {}
 
     for res in exp_results:
         e = res["exp"]
-        oracle_map[e] = float(res["oracle_mean"])
-        best_w2[e] = min(rec["w2_mean"] for rec in res["records"])
+        is_hd = bool(res.get("is_highd", False))
+        highd_map[e] = is_hd
+        om = float(res["oracle_mean"])
+        tbw = float(res.get("tn_bw_mean", math.nan))
+        oracle_map[e] = math.hypot(om, tbw) if (is_hd and math.isfinite(tbw)) else om
+        best_w2[e] = min(_regret_metric(rec, is_hd) for rec in res["records"])
         for rec in res["records"]:
             by_method.setdefault(rec["method"], {})[e] = rec
 
@@ -687,9 +704,9 @@ def build_regret_table(
         if len(m_exps) < len(exps):
             continue
         collapsed_any = any(m_exps[e]["collapsed"] for e in exps)
-        raw_regs = [m_exps[e]["w2_mean"] - best_w2[e] for e in exps]
+        raw_regs = [_regret_metric(m_exps[e], highd_map[e]) - best_w2[e] for e in exps]
         rel_regs = [
-            (m_exps[e]["w2_mean"] - best_w2[e]) / max(oracle_map[e], 1e-12)
+            (_regret_metric(m_exps[e], highd_map[e]) - best_w2[e]) / max(oracle_map[e], 1e-12)
             for e in exps
         ]
         regret_rows_data.append(
@@ -697,7 +714,11 @@ def build_regret_table(
                 "short_name": short_name(method),
                 "collapsed": collapsed_any,
                 "per_exp": {
-                    e: ("collapse" if m_exps[e]["collapsed"] else f"{m_exps[e]['w2_mean'] - best_w2[e]:.4f}")
+                    e: (
+                        "collapse"
+                        if m_exps[e]["collapsed"]
+                        else f"{_regret_metric(m_exps[e], highd_map[e]) - best_w2[e]:.4f}"
+                    )
                     for e in exps
                 },
                 "total_regret": float("inf") if collapsed_any else sum(raw_regs),
@@ -717,7 +738,7 @@ def build_regret_table(
         plain_rows.append([r["short_name"], *cells])
         md_rows.append([f"`{r['short_name']}`", *cells])
 
-    title = "Cross-Benchmark Regret Summary (W2 - W2_best; 2D-Signal W2 for 64D)"
+    title = "Cross-Benchmark Regret Summary (W2 - W2_best; Product-Measure sqrt(W2_2D^2 + Bures^2) for 64D)"
     term = _render_aligned_table(title, [], headers, plain_rows)
     print(term, flush=True)
 

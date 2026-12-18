@@ -7,8 +7,13 @@ import csv
 import json
 import math
 import re
+import sys
 from pathlib import Path
 from typing import Any
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 import matplotlib
 import numpy as np
@@ -65,6 +70,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--methods_config", type=Path, default=Path("configs/methods.json"))
     parser.add_argument("--calibration", type=Path, default=None)
     parser.add_argument("--grid_res", type=int, default=80)
+    parser.add_argument(
+        "--curves-only",
+        action="store_true",
+        help="Plot only learning curves from eval_log.csv (skip checkpoint_final.pt check, scatter grids, telemetry, and heatmaps; works on outputs_tables/).",
+    )
     return parser.parse_args()
 
 
@@ -86,7 +96,10 @@ def _read_csv_columns(path: Path) -> dict[str, np.ndarray]:
 
 
 def _discover_runs(
-    exp_dir: Path, requested_methods: list[str] | None
+    exp_dir: Path,
+    requested_methods: list[str] | None,
+    *,
+    require_checkpoint: bool = True,
 ) -> dict[str, list[Path]]:
     """Find completed ``outputs/<exp>/<method>/seed<k>`` directories grouped by method."""
     if not exp_dir.exists():
@@ -115,7 +128,7 @@ def _discover_runs(
             if p.is_dir()
             and p.name.startswith("seed")
             and (p / "eval_log.csv").exists()
-            and (p / "checkpoint_final.pt").exists()
+            and (not require_checkpoint or (p / "checkpoint_final.pt").exists())
         )
         if seed_dirs:
             runs[method] = seed_dirs
@@ -213,6 +226,8 @@ def _plot_scatter_grids(
 ) -> None:
     """Plot sample scatter grids at saved checkpoints (0%, 10%, 25%, 50%, 100%) per method."""
     centers_2d = dist.centers[:, :2].numpy()
+    rng = torch.Generator(device="cpu").manual_seed(0)
+    target_2d = dist.sample(2048, generator=rng, device="cpu", dtype=torch.float32)[:, :2].numpy()
     pcts = [0, 10, 25, 50, 100]
 
     for method, seed_dirs in runs.items():
@@ -225,14 +240,31 @@ def _plot_scatter_grids(
             axes = [axes]
         for ax, pct in zip(axes, available):
             pts = np.load(sdir / f"samples_pct{pct:03d}.npy")
-            ax.scatter(pts[:, 0], pts[:, 1], s=4, alpha=0.35, label="model")
+            ax.scatter(
+                target_2d[:, 0],
+                target_2d[:, 1],
+                s=4,
+                alpha=0.2,
+                c="tab:red",
+                label="target",
+                rasterized=True,
+            )
+            ax.scatter(
+                pts[:, 0],
+                pts[:, 1],
+                s=4,
+                alpha=0.35,
+                c="tab:blue",
+                label="model",
+                rasterized=True,
+            )
             ax.scatter(
                 centers_2d[:, 0],
                 centers_2d[:, 1],
-                s=35,
-                c="red",
+                s=25,
+                c="darkred",
                 marker="x",
-                linewidths=1.5,
+                linewidths=1.0,
                 label="modes",
             )
             ax.set_title(f"{pct}%")
@@ -256,8 +288,23 @@ def _plot_scatter_grids(
         axes_flat = np.atleast_1d(axes).ravel()
         for ax, (method, npy_path) in zip(axes_flat, final_methods):
             pts = np.load(npy_path)
-            ax.scatter(pts[:, 0], pts[:, 1], s=4, alpha=0.35)
-            ax.scatter(centers_2d[:, 0], centers_2d[:, 1], s=30, c="red", marker="x")
+            ax.scatter(
+                target_2d[:, 0],
+                target_2d[:, 1],
+                s=4,
+                alpha=0.2,
+                c="tab:red",
+                rasterized=True,
+            )
+            ax.scatter(
+                pts[:, 0],
+                pts[:, 1],
+                s=4,
+                alpha=0.35,
+                c="tab:blue",
+                rasterized=True,
+            )
+            ax.scatter(centers_2d[:, 0], centers_2d[:, 1], s=20, c="darkred", marker="x", linewidths=1.0)
             ax.set_title(_display_name(method), fontsize=9)
             ax.set_aspect("equal", adjustable="box")
             ax.grid(True, alpha=0.25)
@@ -621,7 +668,9 @@ def main() -> None:
     dist = build_distribution(cfg["distribution"])
 
     exp_dir = args.output_dir / args.exp
-    runs = _discover_runs(exp_dir, args.methods)
+    runs = _discover_runs(
+        exp_dir, args.methods, require_checkpoint=not args.curves_only
+    )
     if not runs:
         raise RuntimeError(f"No completed runs found under {exp_dir}.")
 
@@ -636,13 +685,14 @@ def main() -> None:
         args.exp,
         stratified_oracle=stratified_oracle,
     )
-    _plot_scatter_grids(runs, dist, figures_dir, args.exp)
-    _plot_telemetry(runs, figures_dir, args.exp)
     _plot_calibrated_discrepancies(runs, figures_dir, args.exp)
-    if args.exp == "C":
-        _plot_exp_c_heatmaps(
-            runs, dist, cfg, methods_cfg, calibration, figures_dir, args.grid_res
-        )
+    if not args.curves_only:
+        _plot_scatter_grids(runs, dist, figures_dir, args.exp)
+        _plot_telemetry(runs, figures_dir, args.exp)
+        if args.exp == "C":
+            _plot_exp_c_heatmaps(
+                runs, dist, cfg, methods_cfg, calibration, figures_dir, args.grid_res
+            )
     _write_summary_tables(runs, calibration.w2_null_mean, figures_dir, args.exp)
     print(f"Wrote figures for {len(runs)} methods to {figures_dir}")
 
