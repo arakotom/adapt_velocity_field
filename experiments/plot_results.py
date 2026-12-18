@@ -270,9 +270,10 @@ def _plot_scatter_grids(
             ax.set_title(f"{pct}%")
             ax.set_aspect("equal", adjustable="box")
             ax.grid(True, alpha=0.25)
-        fig.suptitle(f"Experiment {exp} — {method} ({sdir.name})")
+        name = _display_name(method)
+        fig.suptitle(f"Experiment {exp} — {name} ({sdir.name})")
         fig.tight_layout()
-        fig.savefig(figures_dir / f"scatter_{method}.png", dpi=150)
+        fig.savefig(figures_dir / f"scatter_{name}.png", dpi=150)
         plt.close(fig)
 
     # Overview grid comparing final (100%) samples across all methods.
@@ -387,9 +388,10 @@ def _plot_telemetry(
             ax.legend(fontsize=8)
         axes[1, 0].set_xlabel("Iteration")
         axes[1, 1].set_xlabel("Iteration")
-        fig.suptitle(f"Experiment {exp} — Telemetry: {_display_name(method)} ({seed_dirs[0].name})")
+        name = _display_name(method)
+        fig.suptitle(f"Experiment {exp} — Telemetry: {name} ({seed_dirs[0].name})")
         fig.tight_layout()
-        fig.savefig(figures_dir / f"telemetry_{method}.png", dpi=150)
+        fig.savefig(figures_dir / f"telemetry_{name}.png", dpi=150)
         plt.close(fig)
 
 
@@ -408,18 +410,19 @@ def _plot_calibrated_discrepancies(
         if not z_cols:
             continue
 
+        name = _display_name(method)
         fig, ax = plt.subplots(figsize=(8, 4.5))
         for col in z_cols:
-            ax.plot(iters, data[col], label=col[len("Z_eval_") :])
+            ax.plot(iters, data[col], label=_display_name(col[len("Z_eval_") :]))
         ax.axhline(0.0, color="black", linestyle="--", linewidth=1.0, label="null floor (Z = 0)")
         ax.set_yscale("symlog", linthresh=1.0)
         ax.set_xlabel("Iteration")
         ax.set_ylabel("Calibrated discrepancy Z_k")
-        ax.set_title(f"Experiment {exp} — Calibrated D_k (H4): {_display_name(method)}")
+        ax.set_title(f"Experiment {exp} — Calibrated D_k (H4): {name}")
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=8)
         fig.tight_layout()
-        fig.savefig(figures_dir / f"discrepancies_{method}.png", dpi=150)
+        fig.savefig(figures_dir / f"discrepancies_{name}.png", dpi=150)
         plt.close(fig)
 
 
@@ -547,20 +550,22 @@ def _plot_exp_c_heatmaps(
                         centers_2d[:, 0], centers_2d[:, 1], s=25, c="red", marker="x"
                     )
                     if r == 0:
-                        ax.set_title(fname)
+                        ax.set_title(_display_name(fname))
                     if c == 0:
                         ax.set_ylabel(f"{pct}% iter\ny")
                     if r == nrows - 1:
                         ax.set_xlabel("x")
                     fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-            fig.suptitle(f"Experiment C — {title_prefix}: {method}")
+            name = _display_name(method)
+            fig.suptitle(f"Experiment C — {title_prefix}: {name}")
             fig.tight_layout()
             fig.savefig(figures_dir / out_name, dpi=150)
             plt.close(fig)
 
-        _render_grid(shares_by_pct, "Effective shares s_k(x)", f"expC_shares_{method}.png")
+        name = _display_name(method)
+        _render_grid(shares_by_pct, "Effective shares s_k(x)", f"expC_shares_{name}.png")
         if m_cfg["combiner"] == "potential_lse":
-            _render_grid(weights_by_pct, "LSE weights w_k(x)", f"expC_weights_{method}.png")
+            _render_grid(weights_by_pct, "LSE weights w_k(x)", f"expC_weights_{name}.png")
 
 
 def _write_summary_tables(
@@ -610,7 +615,8 @@ def _write_summary_tables(
 
         summary_rows.append(
             {
-                "method": method,
+                "method": _display_name(method),
+                "config_key": method,
                 "num_seeds": len(seed_dirs),
                 "final_w2_mean": w2_m,
                 "final_w2_std": w2_s,
