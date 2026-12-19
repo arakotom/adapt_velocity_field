@@ -98,13 +98,12 @@ def _bures_w2(x: np.ndarray, y: np.ndarray) -> float:
 
 def _swd_w2(x: np.ndarray, y: np.ndarray, dirs: np.ndarray) -> float:
     """Exact Sliced Wasserstein-2 over fixed unit directions ``dirs`` [L, D]."""
-    px = np.sort(x.astype(np.float64) @ dirs.T, axis=0)
-    py = np.sort(y.astype(np.float64) @ dirs.T, axis=0)
+    d_t = dirs.astype(np.float32, copy=False).T
+    px = np.sort(x.astype(np.float32, copy=False) @ d_t, axis=0)
+    py = np.sort(y.astype(np.float32, copy=False) @ d_t, axis=0)
     if px.shape[0] != py.shape[0]:
-        # Interpolate quantiles to match sample counts.
-        q_grid = np.linspace(0.0, 1.0, px.shape[0])
-        y_grid = np.linspace(0.0, 1.0, py.shape[0])
-        py = np.vstack([np.interp(q_grid, y_grid, py[:, l]) for l in range(dirs.shape[0])]).T
+        idx = np.linspace(0, py.shape[0] - 1, px.shape[0]).round().astype(np.int64)
+        py = py[idx]
     return float(np.sqrt(np.mean((px - py) ** 2)))
 
 
