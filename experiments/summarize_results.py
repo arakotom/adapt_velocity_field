@@ -29,7 +29,7 @@ def parse_args() -> argparse.Namespace:
         "--exp",
         type=str,
         default="B",
-        choices=["A", "B", "C", "D", "E", "F", "G"],
+        choices=["A", "B", "C", "D", "E", "F", "G", "H", "I"],
         help="Experiment name (default: B).",
     )
     parser.add_argument(

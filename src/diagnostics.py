@@ -75,17 +75,18 @@ def compute_mode_metrics(
     else:
         satellite_mass = float("nan")
 
-    # Within-mode variance ratio in the 2D circle plane (see NOTES.md for Exp D detail).
-    samples_2d = x_det[:, :2].to(dtype=torch.float64)
+    # Within-mode variance ratio: 2D circle plane for Gaussian mixtures, full dim for empirical PCA.
+    is_empirical = bool(getattr(dist, "is_empirical", False))
+    samples_var = x_det.to(dtype=torch.float64) if is_empirical else x_det[:, :2].to(dtype=torch.float64)
+    var_dim = float(samples_var.shape[1])
     mode_vars: list[float] = []
     for k in range(dist.num_modes):
         mask = mode_ids == k
         count_k = int(mask.sum().item())
         if count_k >= 2:
-            pts = samples_2d[mask]
+            pts = samples_var[mask]
             centered = pts - pts.mean(dim=0, keepdim=True)
-            # Unbiased per-coordinate variance averaged over the 2 circle coordinates.
-            var_k = float((centered * centered).sum().item() / (2.0 * (count_k - 1)))
+            var_k = float((centered * centered).sum().item() / (var_dim * (count_k - 1)))
             mode_vars.append(var_k)
 
     target_var = dist.sigma_mode * dist.sigma_mode

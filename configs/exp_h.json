@@ -1,0 +1,101 @@
+{
+  "experiment": "H",
+  "distribution": {
+    "type": "empirical_pca",
+    "name": "mnist_pca64_balanced",
+    "data_path": "data/mnist_pca64.pt",
+    "class_weights": null,
+    "minority_classes": []
+  },
+  "calibration": {
+    "num_pairs": 32,
+    "batch_size": 512,
+    "eval_samples": 2048,
+    "eval_pairs": 16,
+    "seed": 0
+  },
+  "generator": {
+    "noise_dim": 64,
+    "data_dim": 64,
+    "num_blocks": 4,
+    "width": 512,
+    "ema_decay": 0.999
+  },
+  "training": {
+    "num_iterations": 20000,
+    "batch_size_model": 512,
+    "batch_size_data": 512,
+    "lr": 0.0002,
+    "eta": 1.0,
+    "grad_clip_norm": null,
+    "drift_norm": "calibrated",
+    "eval_every": 500,
+    "eval_samples": 2048,
+    "eval_seed": 12345,
+    "save_sample_fracs": [0.0, 0.25, 0.5, 1.0],
+    "save_checkpoint_fracs": [],
+    "compute_curl_2d": false,
+    "wandb_enabled": false,
+    "wandb_project": "adapt_velocity_field",
+    "device": "auto"
+  },
+  "fields": {
+    "swd_128": {
+      "num_projections": 1024
+    },
+    "energy": {
+      "delta": 1e-06,
+      "statistic": "u"
+    },
+    "imq_wide": {
+      "sigmas": [1.0, 2.5, 5.0, 10.0, 25.0],
+      "statistic": "u"
+    },
+    "ms_tau0.5": {
+      "taus": [0.5],
+      "extra_softmax": false
+    },
+    "ms_multi": {
+      "taus": [0.1, 0.5, 2.0],
+      "extra_softmax": false
+    },
+    "ms_multi_doubly": {
+      "taus": [0.1, 0.5, 2.0],
+      "extra_softmax": true
+    },
+    "ms_2x_t0.1": {
+      "taus": [0.1],
+      "extra_softmax": true
+    },
+    "ms_2x_t0.5": {
+      "taus": [0.5],
+      "extra_softmax": true
+    },
+    "ms_2x_t2.0": {
+      "taus": [2.0],
+      "extra_softmax": true
+    },
+    "ms_2x_t6.0": {
+      "taus": [6.0],
+      "extra_softmax": true
+    },
+    "ms_2x_t20.0": {
+      "taus": [20.0],
+      "extra_softmax": true
+    },
+    "ms_wide5_doubly": {
+      "taus": [0.1, 0.5, 2.0, 6.0, 20.0],
+      "extra_softmax": true
+    },
+    "sinkhorn_eps0.01_100": {
+      "eps": 0.01,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 0,
+      "max_iters_final": 100,
+      "use_eps_scaling": false
+    }
+  },
+  "eval_discrepancy_fields": ["energy", "imq_wide", "swd_128"],
+  "seeds": [0, 1, 2]
+}

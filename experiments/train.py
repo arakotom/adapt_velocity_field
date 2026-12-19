@@ -67,7 +67,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Train a one-step generator via multi-discrepancy drifting (v3 spec)."
     )
-    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G"])
+    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G", "H", "I"])
     parser.add_argument("--method", type=str, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--config", type=Path, default=None)
@@ -207,7 +207,8 @@ def main() -> None:
     eval_samples = int(train_cfg["eval_samples"])
     eval_seed = int(train_cfg["eval_seed"])
     eval_data_gen = torch.Generator(device="cpu").manual_seed(eval_seed)
-    heldout_data = dist.sample(
+    sample_eval_fn = getattr(dist, "sample_eval", dist.sample)
+    heldout_data = sample_eval_fn(
         eval_samples, generator=eval_data_gen, device=device, dtype=torch.float32
     )
     eval_noise_gen = torch.Generator(device="cpu").manual_seed(eval_seed + 1)

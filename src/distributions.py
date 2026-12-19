@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import torch
+import torch.nn as nn
 from torch import Tensor
 
 
@@ -100,8 +102,15 @@ def _circle_centers_2d(
     return coords
 
 
-def build_distribution(dist_cfg: dict[str, Any]) -> GaussianMixtureDistribution:
+def build_distribution(dist_cfg: dict[str, Any]) -> GaussianMixtureDistribution | EmpiricalPCADistribution:
     """Construct a benchmark distribution from its JSON config block (Spec §2.4)."""
+    if dist_cfg.get("type") == "empirical_pca":
+        return EmpiricalPCADistribution(
+            name=str(dist_cfg["name"]),
+            data_path=Path(str(dist_cfg["data_path"])),
+            class_weights=dist_cfg.get("class_weights"),
+            minority_classes=dist_cfg.get("minority_classes"),
+        )
     dim = int(dist_cfg["dim"])
     num_modes = int(dist_cfg["num_modes"])
     radius = float(dist_cfg["radius"])
@@ -146,3 +155,163 @@ def build_distribution(dist_cfg: dict[str, Any]) -> GaussianMixtureDistribution:
         extra_dim_std=extra_dim_std,
         satellite_indices=satellite_indices,
     )
+
+
+class _PCADigitClassifier(nn.Module):
+    """Frozen MLP digit classifier matching ``experiments/prepare_mnist_pca.py``."""
+
+    def __init__(self, in_dim: int = 64, num_classes: int = 10) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(in_dim, 256),
+            nn.SiLU(),
+            nn.Linear(256, 128),
+            nn.SiLU(),
+            nn.Linear(128, num_classes),
+        )
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.net(x)
+
+
+class EmpiricalPCADistribution:
+    """Empirical distribution in PCA latent space (e.g., 64D MNIST PCA) with optional class imbalance.
+
+    Implements the same sampling and mode-assignment interface as ``GaussianMixtureDistribution``
+    so calibration, training, and evaluation pipelines work identically.
+    """
+
+    is_empirical: bool = True
+
+    def __init__(
+        self,
+        name: str,
+        data_path: Path,
+        class_weights: list[float] | None = None,
+        minority_classes: list[int] | None = None,
+    ) -> None:
+        if not data_path.exists():
+            raise FileNotFoundError(
+                f"PCA dataset bundle not found at {data_path}. "
+                f"Run `python experiments/prepare_mnist_pca.py --download` first."
+            )
+        bundle = torch.load(data_path, map_location="cpu", weights_only=False)
+        self.name = name
+        self.data_path = data_path
+        self.dim = int(bundle["pca_dim"])
+        self.pca_mean: Tensor = bundle["pca_mean"].to(dtype=torch.float32)
+        self.pca_components: Tensor = bundle["pca_components"].to(dtype=torch.float32)
+        self.train_z: Tensor = bundle["train_z"].to(dtype=torch.float32)
+        self.train_y: Tensor = bundle["train_y"].to(dtype=torch.long)
+        self.test_z: Tensor = bundle["test_z"].to(dtype=torch.float32)
+        self.test_y: Tensor = bundle["test_y"].to(dtype=torch.long)
+        self.centers: Tensor = bundle["class_centers"].to(dtype=torch.float32)
+        self.sigma_mode: float = float(bundle["sigma_mode"])
+        self.extra_dim_std: float | None = None
+        self.overall_var_per_dim: Tensor = bundle["overall_var_per_dim"].to(dtype=torch.float32)
+
+        num_classes = int(self.centers.shape[0])
+        if class_weights is None:
+            w = torch.full((num_classes,), 1.0 / num_classes, dtype=torch.float32)
+        else:
+            w = torch.tensor(class_weights, dtype=torch.float32)
+            w = w / w.sum()
+        self.weights: Tensor = w
+        self.satellite_indices: tuple[int, ...] = tuple(int(c) for c in (minority_classes or []))
+
+        self._train_by_class: list[Tensor] = [
+            self.train_z[self.train_y == c].contiguous() for c in range(num_classes)
+        ]
+        self._test_by_class: list[Tensor] = [
+            self.test_z[self.test_y == c].contiguous() for c in range(num_classes)
+        ]
+
+        clf = _PCADigitClassifier(in_dim=self.dim, num_classes=num_classes)
+        clf.load_state_dict(bundle["clf_state_dict"])
+        clf.eval()
+        for p in clf.parameters():
+            p.requires_grad_(False)
+        self._clf = clf
+
+    @property
+    def num_modes(self) -> int:
+        return int(self.centers.shape[0])
+
+    @property
+    def has_satellite(self) -> bool:
+        return len(self.satellite_indices) > 0
+
+    def _sample_from_pools(
+        self,
+        pools: list[Tensor],
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        weights_cpu = self.weights.to(dtype=torch.float64)
+        class_ids = torch.multinomial(
+            weights_cpu,
+            num_samples=num_samples,
+            replacement=True,
+            generator=generator,
+        )
+        out = torch.empty((num_samples, self.dim), dtype=torch.float32)
+        for c, pool in enumerate(pools):
+            mask = class_ids == c
+            cnt = int(mask.sum().item())
+            if cnt > 0:
+                idx = torch.randint(0, pool.shape[0], (cnt,), generator=generator)
+                out[mask] = pool[idx]
+        return out.to(device=device, dtype=dtype)
+
+    def sample(
+        self,
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        """Draw i.i.d. samples from the training split respecting class weights."""
+        return self._sample_from_pools(
+            self._train_by_class,
+            num_samples,
+            generator=generator,
+            device=device,
+            dtype=dtype,
+        )
+
+    def sample_eval(
+        self,
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        """Draw i.i.d. samples from the held-out test split respecting class weights."""
+        return self._sample_from_pools(
+            self._test_by_class,
+            num_samples,
+            generator=generator,
+            device=device,
+            dtype=dtype,
+        )
+
+    @torch.no_grad()
+    def nearest_mode(self, samples: Tensor) -> tuple[Tensor, Tensor]:
+        """Classify 64D samples using the frozen digit classifier and return distance to centroid."""
+        x_cpu = samples.detach().to(device="cpu", dtype=torch.float32)
+        logits = self._clf(x_cpu)
+        pred_ids = logits.argmax(dim=1)
+        assigned_centers = self.centers[pred_ids]
+        dists = torch.linalg.vector_norm(x_cpu - assigned_centers, dim=-1)
+        return pred_ids.to(device=samples.device), dists.to(device=samples.device, dtype=samples.dtype)
+
+    def decode_images(self, z: Tensor) -> Tensor:
+        """Reconstruct ``[N, 28, 28]`` images in ``[0, 1]`` from 64D PCA coordinates."""
+        z_cpu = z.detach().to(device="cpu", dtype=torch.float32)
+        imgs = (z_cpu @ self.pca_components + self.pca_mean).clamp(0.0, 1.0)
+        return imgs.reshape(-1, 28, 28)
