@@ -44,8 +44,8 @@ def parse_args() -> argparse.Namespace:
         "--exps",
         nargs="+",
         default=["H"],
-        choices=["H", "I"],
-        help="MNIST PCA experiments to evaluate (default: H).",
+        choices=["H", "I", "J"],
+        help="MNIST embedding experiments to evaluate (default: H).",
     )
     parser.add_argument("--output-dir", type=Path, default=Path("outputs"))
     parser.add_argument(

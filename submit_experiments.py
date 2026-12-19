@@ -250,7 +250,7 @@ class ExperimentManager:
         if args.build_results:
             res_script = (
                 "experiments/eval_mnist_pca.py"
-                if args.exp in ("H", "I")
+                if args.exp in ("H", "I", "J")
                 else "experiments/build_results.py"
             )
             res_args = [
@@ -335,7 +335,7 @@ Examples:
         "--exp",
         type=str,
         default="B",
-        choices=["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+        choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
         help="Experiment to run (default: B).",
     )
     parser.add_argument(
