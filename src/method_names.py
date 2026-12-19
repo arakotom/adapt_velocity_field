@@ -46,6 +46,7 @@ SHORT_NAMES: dict[str, str] = {
     "ms_tau2.0": "Drifting-2.0",
     "sinkhorn_eps0.25": "Sinkhorn",
     "sinkhorn_eps0.01_100": "Sinkhorn-100",
+    "sinkhorn_eps1.0_30": "Sinkhorn-1.0-30",
     "sinkhorn_eps0.05": "Sinkhorn-0.05",
     "sinkhorn_eps2.0": "Sinkhorn-2.0",
     "w2_exact": "W2-exact",

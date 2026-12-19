@@ -67,7 +67,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Train a one-step generator via multi-discrepancy drifting (v3 spec)."
     )
-    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"])
+    parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"])
     parser.add_argument("--method", type=str, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--config", type=Path, default=None)
