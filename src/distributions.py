@@ -508,7 +508,7 @@ def _torch_dihedral(coords: Tensor, atoms: tuple[int, int, int, int]) -> Tensor:
 
     x = (v * w).sum(dim=-1)
     y = (torch.cross(b1_unit, v, dim=-1) * w).sum(dim=-1)
-    return -torch.atan2(y, x)
+    return torch.atan2(y, x)
 
 
 class AlanineDipeptideDistribution:

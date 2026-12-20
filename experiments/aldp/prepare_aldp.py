@@ -68,8 +68,8 @@ def compute_dihedral_np(coords: np.ndarray, atoms: tuple[int, int, int, int]) ->
 
     x = np.sum(v * w, axis=-1)
     y = np.sum(np.cross(b1_unit, v) * w, axis=-1)
-    # Standard IUPAC sign convention matching MDTraj / PyEMMA.
-    return -np.arctan2(y, x)
+    # Standard IUPAC right-hand-rule sign convention matching MDTraj / PyEMMA.
+    return np.arctan2(y, x)
 
 
 def align_backbone_frame(coords: np.ndarray) -> np.ndarray:
