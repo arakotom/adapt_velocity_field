@@ -105,6 +105,7 @@ def main() -> None:
         field_cals[fname] = fcal
         print(
             f"  {fname:18s} | sigma_v={fcal.sigma_v:.6e} | "
+            f"snr_null={fcal.snr_null_mean:.4f}+/-{fcal.snr_null_std:.4f} | "
             f"mu_null={fcal.mu_null} | sigma_null={fcal.sigma_null} | s_psi={fcal.s_psi}"
         )
 

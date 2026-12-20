@@ -4,6 +4,8 @@ from __future__ import annotations
 
 CORE_METHODS: list[str] = [
     "vsnr_schedule_nosinkhorn_wide",
+    "vsnr_calibrated_convex",
+    "vsnr_convex",
     "vsnr_gated_drifting_centered",
     "vsnr_gated_drifting_anchored",
     "vsnr_gated_drifting_2x",
@@ -25,6 +27,8 @@ CORE_METHODS: list[str] = [
 
 SHORT_NAMES: dict[str, str] = {
     "vsnr_schedule_nosinkhorn_wide": "VSNR",
+    "vsnr_calibrated_convex": "VSNR-Cal",
+    "vsnr_convex": "VSNR-Convex",
     "vsnr_gated_drifting_centered": "VSNR-Gated",
     "vsnr_gated_drifting_anchored": "VSNR-Anchored",
     "vsnr_gated_drifting_2x": "VSNR-Gated-2x",

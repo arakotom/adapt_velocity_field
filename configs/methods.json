@@ -154,6 +154,22 @@
     "delta": 0.1,
     "ema_decay": 0.9
   },
+  "vsnr_convex": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "imq_wide", "swd_128"],
+    "delta": 0.1,
+    "zero_fallback": "uniform",
+    "ema_decay": 0.9
+  },
+  "vsnr_calibrated_convex": {
+    "combiner": "vsnr_schedule",
+    "fields": ["energy", "imq_wide", "swd_128"],
+    "use_null_variance": true,
+    "z_threshold": 2.0,
+    "zero_fallback": "softmax",
+    "fallback_temp": 1.0,
+    "ema_decay": 0.9
+  },
   "vsnr_schedule_with_drifting": {
     "combiner": "vsnr_schedule",
     "fields": ["energy", "swd_128", "ms_multi"],

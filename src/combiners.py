@@ -411,10 +411,22 @@ class SNRGlobalCombiner(Combiner):
 
 
 class VSNRScheduleCombiner(Combiner):
-    """O2. Excess velocity-SNR schedule with exact equilibrium shut-off (Spec §1.7).
+    """O2. Excess velocity-SNR schedule with optional variance-calibrated threshold and convex fallback.
 
-    ``e_k = max(EMA[SNR_k] - 1 - delta, 0)``, ``alpha_k = e_k / sum_j e_j``,
-    ``V = sum_k alpha_k tilde_v_k`` (and ``V = 0`` if ``sum_j e_j == 0``).
+    Default (Spec §1.7):
+        ``e_k = max(EMA[SNR_k] - 1 - delta, 0)``, ``alpha_k = e_k / sum_j e_j``,
+        ``V = sum_k alpha_k tilde_v_k`` (and ``V = 0`` if ``sum_j e_j == 0``).
+
+    Variance-calibrated mode (``use_null_variance=True``):
+        Uses the empirical null-floor mean ``mu_snr,k`` and std ``tau_null,k`` from calibration
+        to compute the EMA null std ``sigma_ema,k = sqrt((1 - beta) / (1 + beta)) * tau_null,k``,
+        standardized score ``z_k = (EMA[SNR_k] - mu_snr,k) / sigma_ema,k``, and
+        ``e_k = max(z_k - z_threshold, 0)``.
+
+    Fallback when ``sum_j e_j == 0`` (all fields inside the null band):
+        - ``"zero"`` (default): exact shut-off ``V = 0``.
+        - ``"uniform"``: uniform convex weights ``alpha_k = 1 / K``.
+        - ``"softmax"``: convex softmax weights ``softmax(score / fallback_temp)``.
     """
 
     def __init__(
@@ -424,6 +436,10 @@ class VSNRScheduleCombiner(Combiner):
         *,
         delta: float = 0.1,
         ema_decay: float = 0.9,
+        use_null_variance: bool = False,
+        z_threshold: float = 2.0,
+        zero_fallback: Literal["zero", "uniform", "softmax"] = "zero",
+        fallback_temp: float = 1.0,
         gated_fields: list[str] | None = None,
         gate_snr_threshold: float = 1.6,
         anchor_fields: list[str] | None = None,
@@ -431,14 +447,31 @@ class VSNRScheduleCombiner(Combiner):
         center_gated: bool = False,
     ) -> None:
         super().__init__(fields, calibrations)
+        if zero_fallback not in ("zero", "uniform", "softmax"):
+            raise ValueError(
+                f"zero_fallback must be 'zero', 'uniform', or 'softmax', got {zero_fallback!r}"
+            )
         self.delta = float(delta)
         self.ema_decay = float(ema_decay)
+        self.use_null_variance = bool(use_null_variance)
+        self.z_threshold = float(z_threshold)
+        self.zero_fallback: Literal["zero", "uniform", "softmax"] = zero_fallback
+        self.fallback_temp = max(float(fallback_temp), 1e-6)
         self.gated_fields: set[str] = set(gated_fields or [])
         self.gate_snr_threshold = float(gate_snr_threshold)
         self.anchor_fields: set[str] = set(anchor_fields or [])
         self.max_gated_weight = float(max_gated_weight)
         self.center_gated = bool(center_gated)
         self._ema_snrs: list[float] | None = None
+
+        if self.use_null_variance:
+            for f in self.fields:
+                cal = self.calibrations[f.name]
+                if cal.snr_null_std is None:
+                    raise ValueError(
+                        f"Field {f.name!r} calibration is missing 'snr_null_std' required by "
+                        f"use_null_variance=True. Re-run experiments/calibrate.py for this experiment."
+                    )
 
     def combine(
         self,
@@ -502,7 +535,26 @@ class VSNRScheduleCombiner(Combiner):
         else:
             ema_snrs = list(self._ema_snrs)
 
-        excess = [max(s - 1.0 - self.delta, 0.0) for s in ema_snrs]
+        if self.use_null_variance:
+            ema_factor = (
+                math.sqrt((1.0 - self.ema_decay) / (1.0 + self.ema_decay))
+                if self.ema_decay < 1.0
+                else 1.0
+            )
+            fallback_scores: list[float] = []
+            excess: list[float] = []
+            for f, s in zip(self.fields, ema_snrs):
+                cal = self.calibrations[f.name]
+                mu_k = cal.snr_null_mean if cal.snr_null_mean is not None else 1.0
+                assert cal.snr_null_std is not None
+                sigma_ema_k = max(ema_factor * cal.snr_null_std, 1e-6)
+                z_ema_k = (s - mu_k) / sigma_ema_k
+                fallback_scores.append(z_ema_k)
+                excess.append(max(z_ema_k - self.z_threshold, 0.0))
+        else:
+            fallback_scores = list(ema_snrs)
+            excess = [max(s - 1.0 - self.delta, 0.0) for s in ema_snrs]
+
         if self.gated_fields:
             ungated_snrs = [
                 s
@@ -522,26 +574,36 @@ class VSNRScheduleCombiner(Combiner):
         total_excess = sum(excess)
 
         if total_excess <= 0.0:
-            weights = [0.0] * len(self.fields)
-            total_v = torch.zeros_like(query)
-            zeros = torch.zeros(
-                (query.shape[0], len(self.fields)),
-                device=query.device,
-                dtype=query.dtype,
-            )
-            return CombinerResult(
-                velocity=total_v,
-                raw_velocity=None,
-                weights={name: 0.0 for name in self.field_names},
-                z_scores=z_scores,
-                snrs=snrs,
-                effective_shares={name: 0.0 for name in self.field_names},
-                pointwise_weights=zeros,
-                pointwise_shares=zeros,
-                field_info=_merge_field_info(self.fields),
-            )
-
-        weights = [e / total_excess for e in excess]
+            if self.zero_fallback == "zero":
+                weights = [0.0] * len(self.fields)
+                total_v = torch.zeros_like(query)
+                zeros = torch.zeros(
+                    (query.shape[0], len(self.fields)),
+                    device=query.device,
+                    dtype=query.dtype,
+                )
+                return CombinerResult(
+                    velocity=total_v,
+                    raw_velocity=None,
+                    weights={name: 0.0 for name in self.field_names},
+                    z_scores=z_scores,
+                    snrs=snrs,
+                    effective_shares={name: 0.0 for name in self.field_names},
+                    pointwise_weights=zeros,
+                    pointwise_shares=zeros,
+                    field_info=_merge_field_info(self.fields),
+                )
+            if self.zero_fallback == "uniform":
+                weights = [1.0 / float(len(self.fields))] * len(self.fields)
+            else:
+                # Numerically stable convex softmax over null-band scores.
+                scaled = [sc / self.fallback_temp for sc in fallback_scores]
+                m_sc = max(scaled)
+                exps = [math.exp(sc - m_sc) for sc in scaled]
+                z_sum = sum(exps)
+                weights = [e / z_sum for e in exps]
+        else:
+            weights = [e / total_excess for e in excess]
         if self.gated_fields and self.anchor_fields and self.max_gated_weight < 1.0:
             gated_sum = sum(
                 w for f, w in zip(self.fields, weights) if f.name in self.gated_fields
@@ -960,8 +1022,12 @@ def build_combiner(
         return VSNRScheduleCombiner(
             fields,
             calibrations,
-            delta=float(method_cfg["delta"]),
+            delta=float(method_cfg.get("delta", 0.1)),
             ema_decay=float(method_cfg["ema_decay"]),
+            use_null_variance=bool(method_cfg.get("use_null_variance", False)),
+            z_threshold=float(method_cfg.get("z_threshold", 2.0)),
+            zero_fallback=method_cfg.get("zero_fallback", "zero"),
+            fallback_temp=float(method_cfg.get("fallback_temp", 1.0)),
             gated_fields=method_cfg.get("gated_fields"),
             gate_snr_threshold=float(method_cfg.get("gate_snr_threshold", 1.6)),
             anchor_fields=method_cfg.get("anchor_fields"),

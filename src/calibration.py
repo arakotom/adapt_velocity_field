@@ -23,6 +23,8 @@ class FieldCalibration:
     mu_null: float | None = None  # Scalar discrepancy null mean (for snr_global)
     sigma_null: float | None = None  # Scalar discrepancy null std (for snr_global)
     s_psi: float | None = None  # Null std of target-anchored potential (for potential_lse)
+    snr_null_mean: float | None = None  # Null mean of batch RMS / sigma_v across calibration pairs
+    snr_null_std: float | None = None  # Null std of batch RMS / sigma_v across calibration pairs
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,15 @@ def calibrate_field(
             anchored_potentials.append((ev.potential - anchor_val).detach().cpu())
 
     sigma_v = math.sqrt(max(sum(vel_msq_list) / float(len(vel_msq_list)), 1e-24))
+    snr_null_vals = torch.tensor(
+        [math.sqrt(max(m, 1e-24)) / sigma_v for m in vel_msq_list],
+        dtype=torch.float64,
+    )
+    snr_null_mean = float(snr_null_vals.mean().item())
+    snr_null_std = max(
+        float(snr_null_vals.std(unbiased=len(vel_msq_list) > 1).item()),
+        1e-6,
+    )
 
     mu_null: float | None = None
     sigma_null: float | None = None
@@ -154,6 +165,8 @@ def calibrate_field(
         mu_null=mu_null,
         sigma_null=sigma_null,
         s_psi=s_psi,
+        snr_null_mean=snr_null_mean,
+        snr_null_std=snr_null_std,
     )
 
 
