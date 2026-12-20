@@ -43,9 +43,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--exps",
         nargs="+",
-        default=["B", "C", "D", "E"],
+        default=["B", "C", "G", "F", "D", "E"],
         choices=["A", "B", "C", "D", "E", "F", "G"],
-        help="Experiments to evaluate (default: B C D E).",
+        help="Experiments to evaluate (default: B C G F D E).",
     )
     parser.add_argument(
         "--output-dir",
