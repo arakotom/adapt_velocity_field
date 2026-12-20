@@ -8,7 +8,7 @@
     "minority_classes": [2, 5]
   },
   "calibration": {
-    "num_pairs": 32,
+    "num_pairs": 256,
     "batch_size": 512,
     "eval_samples": 2048,
     "eval_pairs": 16,

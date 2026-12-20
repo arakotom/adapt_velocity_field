@@ -53,6 +53,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--exp", type=str, required=True, choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"])
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--num_pairs", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument(
         "--ms_extra_softmax",
@@ -65,7 +66,9 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     cfg = load_experiment_config(args.exp, args.config)
-    cal_cfg = cfg["calibration"]
+    cal_cfg = dict(cfg["calibration"])
+    if args.num_pairs is not None:
+        cal_cfg["num_pairs"] = int(args.num_pairs)
     seed = int(cal_cfg["seed"])
     seed_everything(seed)
 
@@ -91,14 +94,16 @@ def main() -> None:
             print(f"  {fname}: eps={eps}, blur sqrt(eps)={math.sqrt(eps):.4f}")
 
     field_cals: dict[str, FieldCalibration] = {}
-    for idx, fname in enumerate(fields_cfg):
+    for fname in fields_cfg:
         field_obj = build_field(fname, fields_cfg)
+        # Use Common Random Numbers (identical null pairs across fields) to eliminate
+        # between-field relative Monte Carlo bias in sigma_v and snr_null_std.
         fcal = calibrate_field(
             field_obj,
             dist,
             num_pairs=int(cal_cfg["num_pairs"]),
             batch_size=int(cal_cfg["batch_size"]),
-            seed=seed + idx,
+            seed=seed,
             device=device,
             dtype=torch.float32,
         )
