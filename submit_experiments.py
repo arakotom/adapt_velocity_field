@@ -252,6 +252,8 @@ class ExperimentManager:
                 res_script = "experiments/eval_mnist_pca.py"
             elif args.exp in ("K", "L"):
                 res_script = "experiments/ffhq_alae/eval_ffhq_alae.py"
+            elif args.exp == "M":
+                res_script = "experiments/aldp/eval_aldp.py"
             else:
                 res_script = "experiments/build_results.py"
             res_args = [
@@ -336,7 +338,7 @@ Examples:
         "--exp",
         type=str,
         default="B",
-        choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
+        choices=["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"],
         help="Experiment to run (default: B).",
     )
     parser.add_argument(

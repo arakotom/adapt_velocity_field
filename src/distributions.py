@@ -104,7 +104,12 @@ def _circle_centers_2d(
 
 def build_distribution(
     dist_cfg: dict[str, Any],
-) -> GaussianMixtureDistribution | EmpiricalPCADistribution | FFHQALAEDistribution:
+) -> (
+    GaussianMixtureDistribution
+    | EmpiricalPCADistribution
+    | FFHQALAEDistribution
+    | AlanineDipeptideDistribution
+):
     """Construct a benchmark distribution from its JSON config block (Spec §2.4)."""
     dist_type = dist_cfg.get("type")
     if dist_type == "empirical_pca":
@@ -116,6 +121,13 @@ def build_distribution(
         )
     if dist_type == "ffhq_alae":
         return FFHQALAEDistribution(
+            name=str(dist_cfg["name"]),
+            data_path=Path(str(dist_cfg["data_path"])),
+            class_weights=dist_cfg.get("class_weights"),
+            minority_classes=dist_cfg.get("minority_classes"),
+        )
+    if dist_type == "aldp":
+        return AlanineDipeptideDistribution(
             name=str(dist_cfg["name"]),
             data_path=Path(str(dist_cfg["data_path"])),
             class_weights=dist_cfg.get("class_weights"),
@@ -477,3 +489,201 @@ class FFHQALAEDistribution:
         return z * self.std.to(device=z.device, dtype=z.dtype) + self.mean.to(
             device=z.device, dtype=z.dtype
         )
+
+
+def _torch_dihedral(coords: Tensor, atoms: tuple[int, int, int, int]) -> Tensor:
+    """Compute signed IUPAC dihedral angle in ``[-pi, pi]`` from ``[N, 10, 3]`` coordinates."""
+    p0 = coords[:, atoms[0], :]
+    p1 = coords[:, atoms[1], :]
+    p2 = coords[:, atoms[2], :]
+    p3 = coords[:, atoms[3], :]
+
+    b0 = p0 - p1
+    b1 = p2 - p1
+    b2 = p3 - p2
+
+    b1_unit = b1 / torch.linalg.vector_norm(b1, dim=-1, keepdim=True).clamp_min(1e-12)
+    v = b0 - (b0 * b1_unit).sum(dim=-1, keepdim=True) * b1_unit
+    w = b2 - (b2 * b1_unit).sum(dim=-1, keepdim=True) * b1_unit
+
+    x = (v * w).sum(dim=-1)
+    y = (torch.cross(b1_unit, v, dim=-1) * w).sum(dim=-1)
+    return -torch.atan2(y, x)
+
+
+class AlanineDipeptideDistribution:
+    """Empirical 24D gauge-fixed heavy-atom Boltzmann distribution for Alanine Dipeptide (ALDP).
+
+    Loads ``data/aldp_24d.pt`` created by ``experiments/aldp/prepare_aldp.py``.
+    By default (``class_weights=None``) draws directly from the natural Boltzmann MD equilibrium
+    where the positive-phi metastable basin (index 2, ``C7ax / alpha_L``) has ~1.5-3% natural mass.
+    """
+
+    is_empirical: bool = True
+
+    def __init__(
+        self,
+        name: str,
+        data_path: Path,
+        class_weights: list[float] | None = None,
+        minority_classes: list[int] | None = None,
+    ) -> None:
+        if not data_path.exists():
+            raise FileNotFoundError(
+                f"Alanine Dipeptide bundle not found at {data_path}. "
+                f"Run `python experiments/aldp/prepare_aldp.py --data-dir data/aldp_raw` first."
+            )
+        bundle = torch.load(data_path, map_location="cpu", weights_only=False)
+        self.name = name
+        self.data_path = data_path
+        self.dim = int(bundle["dim"])
+        self.active_indices: tuple[int, ...] = tuple(int(i) for i in bundle["active_indices"])
+        self._active_idx_t = torch.tensor(self.active_indices, dtype=torch.long)
+        self.basin_names: tuple[str, ...] = tuple(str(b) for b in bundle["basin_names"])
+        self.phi_atoms: tuple[int, int, int, int] = tuple(int(i) for i in bundle["phi_atoms"])  # type: ignore[assignment]
+        self.psi_atoms: tuple[int, int, int, int] = tuple(int(i) for i in bundle["psi_atoms"])  # type: ignore[assignment]
+        self.covalent_bonds: tuple[tuple[int, int], ...] = tuple(
+            (int(a), int(b)) for a, b in bundle["covalent_bonds"]
+        )
+        self.ref_bond_lengths: Tensor = bundle["ref_bond_lengths"].to(dtype=torch.float32)
+
+        self.train_z: Tensor = bundle["train_z"].to(dtype=torch.float32)
+        self.train_y: Tensor = bundle["train_y"].to(dtype=torch.long)
+        self.test_z: Tensor = bundle["test_z"].to(dtype=torch.float32)
+        self.test_y: Tensor = bundle["test_y"].to(dtype=torch.long)
+        self.centers: Tensor = bundle["class_centers"].to(dtype=torch.float32)
+        self.sigma_mode: float = float(bundle["sigma_mode"])
+        self.extra_dim_std: float | None = None
+        self.overall_var_per_dim: Tensor = bundle["overall_var_per_dim"].to(dtype=torch.float32)
+
+        num_basins = int(self.centers.shape[0])
+        self._use_natural = class_weights is None
+        if class_weights is None:
+            w = bundle["natural_weights"].to(dtype=torch.float32)
+            w = w / w.sum()
+        else:
+            w = torch.tensor(class_weights, dtype=torch.float32)
+            w = w / w.sum()
+        self.weights: Tensor = w
+        self.satellite_indices: tuple[int, ...] = (
+            tuple(int(c) for c in minority_classes) if minority_classes is not None else (2,)
+        )
+
+        self._train_by_class: list[Tensor] = [
+            self.train_z[self.train_y == c].contiguous() for c in range(num_basins)
+        ]
+        self._test_by_class: list[Tensor] = [
+            self.test_z[self.test_y == c].contiguous() for c in range(num_basins)
+        ]
+
+    @property
+    def num_modes(self) -> int:
+        return int(self.centers.shape[0])
+
+    @property
+    def has_satellite(self) -> bool:
+        return len(self.satellite_indices) > 0
+
+    def _sample_from_split(
+        self,
+        all_z: Tensor,
+        pools: list[Tensor],
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        if self._use_natural:
+            idx = torch.randint(0, all_z.shape[0], (num_samples,), generator=generator)
+            return all_z[idx].to(device=device, dtype=dtype)
+        weights_cpu = self.weights.to(dtype=torch.float64)
+        class_ids = torch.multinomial(
+            weights_cpu,
+            num_samples=num_samples,
+            replacement=True,
+            generator=generator,
+        )
+        out = torch.empty((num_samples, self.dim), dtype=torch.float32)
+        for c, pool in enumerate(pools):
+            mask = class_ids == c
+            cnt = int(mask.sum().item())
+            if cnt > 0:
+                idx = torch.randint(0, pool.shape[0], (cnt,), generator=generator)
+                out[mask] = pool[idx]
+        return out.to(device=device, dtype=dtype)
+
+    def sample(
+        self,
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        """Draw i.i.d. conformations from the MD training trajectories."""
+        return self._sample_from_split(
+            self.train_z,
+            self._train_by_class,
+            num_samples,
+            generator=generator,
+            device=device,
+            dtype=dtype,
+        )
+
+    def sample_eval(
+        self,
+        num_samples: int,
+        *,
+        generator: torch.Generator | None = None,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> Tensor:
+        """Draw i.i.d. conformations from the independent held-out MD test trajectory."""
+        return self._sample_from_split(
+            self.test_z,
+            self._test_by_class,
+            num_samples,
+            generator=generator,
+            device=device,
+            dtype=dtype,
+        )
+
+    def reconstruct_coords(self, z: Tensor) -> Tensor:
+        """Losslessly reconstruct ``[N, 10, 3]`` heavy-atom coordinates from ``[N, 24]`` DOFs."""
+        z_cpu = z.detach().to(device="cpu", dtype=torch.float32)
+        flat = torch.zeros((z_cpu.shape[0], 30), dtype=torch.float32)
+        flat[:, self._active_idx_t] = z_cpu
+        return flat.reshape(-1, 10, 3)
+
+    @torch.no_grad()
+    def compute_dihedrals(self, z: Tensor) -> tuple[Tensor, Tensor]:
+        """Compute exact backbone Ramachandran ``(phi, psi)`` angles in ``[-pi, pi]``."""
+        coords = self.reconstruct_coords(z)
+        phi = _torch_dihedral(coords, self.phi_atoms)
+        psi = _torch_dihedral(coords, self.psi_atoms)
+        return phi, psi
+
+    @torch.no_grad()
+    def compute_bond_mae(self, z: Tensor) -> float:
+        """Mean absolute covalent bond-length error (Angstroms) vs. reference MD means."""
+        coords = self.reconstruct_coords(z)
+        errs = []
+        for (a, b), ref_len in zip(self.covalent_bonds, self.ref_bond_lengths.tolist()):
+            d = torch.linalg.vector_norm(coords[:, a, :] - coords[:, b, :], dim=-1)
+            errs.append(float((d - ref_len).abs().mean().item()))
+        return float(sum(errs) / len(errs))
+
+    @torch.no_grad()
+    def nearest_mode(self, samples: Tensor) -> tuple[Tensor, Tensor]:
+        """Assign each conformation to its exact physical Ramachandran basin."""
+        x_cpu = samples.detach().to(device="cpu", dtype=torch.float32)
+        phi, psi = self.compute_dihedrals(x_cpu)
+        pred_ids = torch.zeros(x_cpu.shape[0], dtype=torch.long)
+        alpha_r = (phi <= 0.0) & (psi > -1.8) & (psi <= 0.8)
+        rare_pos = phi > 0.0
+        pred_ids[alpha_r] = 1
+        pred_ids[rare_pos] = 2
+        assigned_centers = self.centers[pred_ids]
+        dists = torch.linalg.vector_norm(x_cpu - assigned_centers, dim=-1)
+        return pred_ids.to(device=samples.device), dists.to(device=samples.device, dtype=samples.dtype)
