@@ -83,10 +83,28 @@
     "combiner": "additive_sum",
     "fields": ["energy", "imq_wide", "swd_128"]
   },
+  "additive_sum_handoff_wide": {
+    "combiner": "additive_sum",
+    "fields": ["energy", "ms_wide5_doubly"]
+  },
+  "additive_sum_handoff_multi": {
+    "combiner": "additive_sum",
+    "fields": ["energy", "ms_multi_doubly"]
+  },
   "hand_schedule": {
     "combiner": "hand_schedule",
     "fields": ["energy", "imq"],
     "schedule_frac": 0.6
+  },
+  "hand_schedule_handoff_wide": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "ms_wide5_doubly"],
+    "schedule_frac": 0.25
+  },
+  "hand_schedule_handoff_multi": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "ms_multi_doubly"],
+    "schedule_frac": 0.25
   },
   "snr_global_null_tau1": {
     "combiner": "snr_global",
