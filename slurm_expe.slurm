@@ -13,7 +13,7 @@
 #SBATCH --cpus-per-task=10           # 10 CPUs per task
 #SBATCH --hint=nomultithread         # disable hyperthreading
 
-#SBATCH --time=10:00:00              # maximum execution time (HH:MM:SS)
+#SBATCH --time=02:00:00              # maximum execution time (HH:MM:SS)
 #SBATCH --qos=qos_gpu-t3
 #SBATCH --output=logs/out_%j.log     # output log file
 #SBATCH --error=logs/out_%j.log      # error log file
