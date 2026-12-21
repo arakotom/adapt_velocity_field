@@ -31,7 +31,7 @@ submit() {
   local dep="$2"
   shift 2
 
-  local cmd=(sbatch --parsable --job-name="${job_name}")
+  local cmd=(sbatch --parsable --time=03:00:00 --job-name="${job_name}")
   if [[ -n "${dep}" ]]; then
     cmd+=(--dependency="afterok:${dep}")
   fi
