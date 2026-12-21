@@ -652,6 +652,150 @@ class VSNRScheduleCombiner(Combiner):
         )
 
 
+class VSNRHandoffCombiner(Combiner):
+    """Closed-loop SNR-controlled convex handoff from a conservative global anchor to a local refiner.
+
+    Expects exactly two fields ``[anchor, local]`` (e.g. ``["energy", "ms_wide5_doubly"]``).
+    Uses the anchor's variance-calibrated null floor ``lo = mu_snr + z_lo * sigma_ema`` and
+    global-transport threshold ``hi = snr_hi``:
+        ``w_anchor = clip((EMA[SNR_anchor] - lo) / (hi - lo), 0, 1)``,
+        ``w_local  = 1 - w_anchor``,
+        ``V = w_anchor * tilde_v_anchor + w_local * tilde_v_local``.
+
+    While global separation is large (``EMA[SNR_anchor] >= hi``), the conservative scale-free
+    anchor drives transport with zero exponential cliff. Once global mass is placed
+    (``EMA[SNR_anchor] <= lo``), control smoothly hands off to the local field (``w_local = 1``),
+    while keeping the anchor monitored at every step as a closed-loop safeguard against drift.
+    """
+
+    def __init__(
+        self,
+        fields: list[Field],
+        calibrations: dict[str, FieldCalibration],
+        *,
+        ema_decay: float = 0.9,
+        use_null_variance: bool = True,
+        z_lo: float = 2.0,
+        delta_lo: float = 0.1,
+        snr_hi: float = 2.0,
+    ) -> None:
+        if len(fields) != 2:
+            raise ValueError(f"VSNRHandoffCombiner expects 2 fields [anchor, local], got {len(fields)}")
+        super().__init__(fields, calibrations)
+        self.ema_decay = float(ema_decay)
+        self.use_null_variance = bool(use_null_variance)
+        self.z_lo = float(z_lo)
+        self.delta_lo = float(delta_lo)
+        self.snr_hi = float(snr_hi)
+        self._ema_snrs: list[float] | None = None
+
+        anchor_cal = self.calibrations[self.fields[0].name]
+        if self.use_null_variance and anchor_cal.snr_null_std is None:
+            raise ValueError(
+                f"Anchor field {self.fields[0].name!r} is missing 'snr_null_std' required by "
+                f"use_null_variance=True. Re-run experiments/calibrate.py for this experiment."
+            )
+
+    def _anchor_lo(self) -> float:
+        anchor_cal = self.calibrations[self.fields[0].name]
+        if self.use_null_variance and anchor_cal.snr_null_std is not None:
+            ema_factor = (
+                math.sqrt((1.0 - self.ema_decay) / (1.0 + self.ema_decay))
+                if self.ema_decay < 1.0
+                else 1.0
+            )
+            mu_k = anchor_cal.snr_null_mean if anchor_cal.snr_null_mean is not None else 1.0
+            return mu_k + self.z_lo * ema_factor * anchor_cal.snr_null_std
+        return 1.0 + self.delta_lo
+
+    def combine(
+        self,
+        query: Tensor,
+        model_samples: Tensor,
+        data_samples: Tensor,
+        iteration: int,
+        total_iterations: int,
+        *,
+        query_is_model: bool = True,
+        update_state: bool = True,
+    ) -> CombinerResult:
+        del iteration, total_iterations
+        evals = []
+        velocities: list[Tensor] = []
+        snr_list: list[float] = []
+        snrs: dict[str, float] = {}
+        z_scores: dict[str, float] = {}
+
+        for f in self.fields:
+            cal = self.calibrations[f.name]
+            ev = f.evaluate_all(
+                query,
+                model_samples,
+                data_samples,
+                query_is_model=query_is_model,
+                need_potential=False,
+                need_value=f.has_discrepancy,
+            )
+            evals.append(ev)
+            velocities.append(ev.velocity)
+            snr_k = _rms_norm(ev.velocity) / cal.sigma_v
+            snr_list.append(snr_k)
+            snrs[f.name] = snr_k
+            if (
+                f.has_discrepancy
+                and ev.value is not None
+                and cal.mu_null is not None
+                and cal.sigma_null is not None
+            ):
+                z_scores[f.name] = (float(ev.value.item()) - cal.mu_null) / max(
+                    cal.sigma_null, 1e-12
+                )
+            else:
+                z_scores[f.name] = float("nan")
+
+        if update_state or self._ema_snrs is None:
+            if self._ema_snrs is None:
+                ema_snrs = list(snr_list)
+            else:
+                ema_snrs = [
+                    self.ema_decay * prev + (1.0 - self.ema_decay) * curr
+                    for prev, curr in zip(self._ema_snrs, snr_list)
+                ]
+            if update_state:
+                self._ema_snrs = ema_snrs
+        else:
+            ema_snrs = list(self._ema_snrs)
+
+        lo = self._anchor_lo()
+        hi = max(self.snr_hi, lo + 1e-3)
+        w_anchor = min(max((ema_snrs[0] - lo) / (hi - lo), 0.0), 1.0)
+        w_local = 1.0 - w_anchor
+        weights = [w_anchor, w_local]
+
+        contributions = [
+            alpha_k * (vel / self.calibrations[f.name].sigma_v)
+            for f, vel, alpha_k in zip(self.fields, velocities, weights)
+        ]
+        total_v = contributions[0] + contributions[1]
+        shares_dict, pw_shares = _compute_effective_shares(contributions, self.field_names)
+        pw_weights = torch.tensor(
+            weights, device=query.device, dtype=query.dtype
+        ).unsqueeze(0).expand(query.shape[0], -1)
+
+        return CombinerResult(
+            velocity=total_v,
+            raw_velocity=None,
+            weights={name: w for name, w in zip(self.field_names, weights)},
+            z_scores=z_scores,
+            snrs=snrs,
+            effective_shares=shares_dict,
+            pointwise_weights=pw_weights,
+            pointwise_shares=pw_shares,
+            field_info=_merge_field_info(self.fields),
+            field_velocities={f.name: ev.velocity for f, ev in zip(self.fields, evals)},
+        )
+
+
 class PotentialLSECombiner(Combiner):
     """O4. Spatially adaptive LogSumExp potential aggregation (Spec §1.7).
 
@@ -1033,6 +1177,16 @@ def build_combiner(
             anchor_fields=method_cfg.get("anchor_fields"),
             max_gated_weight=float(method_cfg.get("max_gated_weight", 1.0)),
             center_gated=bool(method_cfg.get("center_gated", False)),
+        )
+    if kind == "vsnr_handoff":
+        return VSNRHandoffCombiner(
+            fields,
+            calibrations,
+            ema_decay=float(method_cfg.get("ema_decay", 0.9)),
+            use_null_variance=bool(method_cfg.get("use_null_variance", True)),
+            z_lo=float(method_cfg.get("z_lo", 2.0)),
+            delta_lo=float(method_cfg.get("delta_lo", 0.1)),
+            snr_hi=float(method_cfg.get("snr_hi", 2.0)),
         )
     if kind == "potential_lse":
         return PotentialLSECombiner(

@@ -170,6 +170,22 @@
     "fallback_temp": 1.0,
     "ema_decay": 0.9
   },
+  "vsnr_handoff_wide": {
+    "combiner": "vsnr_handoff",
+    "fields": ["energy", "ms_wide5_doubly"],
+    "use_null_variance": true,
+    "z_lo": 2.0,
+    "snr_hi": 2.0,
+    "ema_decay": 0.9
+  },
+  "vsnr_handoff_multi": {
+    "combiner": "vsnr_handoff",
+    "fields": ["energy", "ms_multi_doubly"],
+    "use_null_variance": true,
+    "z_lo": 2.0,
+    "snr_hi": 2.0,
+    "ema_decay": 0.9
+  },
   "vsnr_schedule_with_drifting": {
     "combiner": "vsnr_schedule",
     "fields": ["energy", "swd_128", "ms_multi"],

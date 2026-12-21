@@ -19,6 +19,7 @@ from src.combiners import (
     ConflictGuardCombiner,
     PotentialLSECombiner,
     SNRGlobalCombiner,
+    VSNRHandoffCombiner,
     VSNRScheduleCombiner,
     build_combiner,
 )
@@ -56,7 +57,7 @@ def _combiner_state(combiner: Any) -> dict[str, Any]:
     state: dict[str, Any] = {}
     if isinstance(target, SNRGlobalCombiner) and target._ema_weights is not None:
         state["ema_weights"] = list(target._ema_weights)
-    elif isinstance(target, VSNRScheduleCombiner) and target._ema_snrs is not None:
+    elif isinstance(target, (VSNRScheduleCombiner, VSNRHandoffCombiner)) and target._ema_snrs is not None:
         state["ema_snrs"] = list(target._ema_snrs)
     elif isinstance(target, PotentialLSECombiner) and target._ema_prior is not None:
         state["ema_prior"] = list(target._ema_prior)
