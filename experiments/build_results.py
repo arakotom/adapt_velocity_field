@@ -711,39 +711,44 @@ def build_regret_table(
         if method not in by_method:
             continue
         m_exps = by_method[method]
-        if len(m_exps) < len(exps):
+        present_exps = [e for e in exps if e in m_exps]
+        if not present_exps:
             continue
-        collapsed_any = any(m_exps[e]["collapsed"] for e in exps)
-        raw_regs = [_regret_metric(m_exps[e], highd_map[e]) - best_w2[e] for e in exps]
+        is_partial = len(present_exps) < len(exps)
+        collapsed_any = any(m_exps[e]["collapsed"] for e in present_exps)
+        raw_regs = [_regret_metric(m_exps[e], highd_map[e]) - best_w2[e] for e in present_exps]
         rel_regs = [
             (_regret_metric(m_exps[e], highd_map[e]) - best_w2[e]) / max(oracle_map[e], 1e-12)
-            for e in exps
+            for e in present_exps
         ]
+        per_exp: dict[str, str] = {}
+        for e in exps:
+            if e not in m_exps:
+                per_exp[e] = "—"
+            elif m_exps[e]["collapsed"]:
+                per_exp[e] = "collapse"
+            else:
+                per_exp[e] = f"{_regret_metric(m_exps[e], highd_map[e]) - best_w2[e]:.4f}"
         regret_rows_data.append(
             {
                 "short_name": short_name(method),
                 "collapsed": collapsed_any,
-                "per_exp": {
-                    e: (
-                        "collapse"
-                        if m_exps[e]["collapsed"]
-                        else f"{_regret_metric(m_exps[e], highd_map[e]) - best_w2[e]:.4f}"
-                    )
-                    for e in exps
-                },
+                "is_partial": is_partial,
+                "per_exp": per_exp,
                 "total_regret": float("inf") if collapsed_any else sum(raw_regs),
                 "mean_rel_pct": float("inf") if collapsed_any else 100.0 * statistics.fmean(rel_regs),
             }
         )
 
-    regret_rows_data.sort(key=lambda r: (r["collapsed"], r["total_regret"]))
+    regret_rows_data.sort(key=lambda r: (r["collapsed"], r["is_partial"], r["total_regret"]))
 
     headers = ["Method", *[f"Exp {e}" for e in exps], "Total Regret", "Mean Rel. Regret"]
     plain_rows: list[list[str]] = []
     md_rows: list[list[str]] = []
     for r in regret_rows_data:
-        tot_s = "collapse" if r["collapsed"] else f"{r['total_regret']:.4f}"
-        rel_s = "collapse" if r["collapsed"] else f"{r['mean_rel_pct']:.1f}%"
+        sfx = "*" if r["is_partial"] else ""
+        tot_s = "collapse" if r["collapsed"] else f"{r['total_regret']:.4f}{sfx}"
+        rel_s = "collapse" if r["collapsed"] else f"{r['mean_rel_pct']:.1f}%{sfx}"
         cells = [r["per_exp"][e] for e in exps] + [tot_s, rel_s]
         plain_rows.append([r["short_name"], *cells])
         md_rows.append([f"`{r['short_name']}`", *cells])

@@ -175,8 +175,27 @@ class ExperimentManager:
             if args.calibration is not None
             else self.base_dir / args.output_dir / "calibration" / f"{args.exp}.json"
         )
+        missing_cal_fields: list[str] = []
+        if cal_path.exists() and not args.skip_calibration:
+            try:
+                _, methods_cfg = self.load_configs(args.exp, args.config, args.methods_config)
+                cal_data = json.loads(cal_path.read_text(encoding="utf-8"))
+                existing_fields = set(cal_data.get("fields", {}).keys())
+                req_fields = {
+                    f
+                    for j in jobs
+                    for f in methods_cfg[j["method"]].get("fields", [])
+                }
+                missing_cal_fields = sorted(req_fields - existing_fields)
+            except Exception:
+                missing_cal_fields = []
+        if missing_cal_fields:
+            print(
+                f"Calibration {cal_path} is missing fields {missing_cal_fields}; "
+                f"auto-submitting calibration refresh."
+            )
         need_calibration = args.with_calibration or (
-            not args.skip_calibration and not cal_path.exists()
+            not args.skip_calibration and (not cal_path.exists() or bool(missing_cal_fields))
         )
 
         if not args.dry_run:
