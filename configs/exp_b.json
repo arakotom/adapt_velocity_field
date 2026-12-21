@@ -232,6 +232,56 @@
       "iters_per_scale": 0,
       "max_iters_final": 100,
       "use_eps_scaling": false
+    },
+    "ms_wide8_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0,
+        6.0,
+        20.0,
+        60.0,
+        200.0,
+        600.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "fixed"
+    },
+    "ms_meannorm_doubly": {
+      "taus": [
+        0.02,
+        0.05,
+        0.2
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_meannorm_wide_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_median_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "median"
+    },
+    "ms_knn_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "knn"
     }
   },
   "eval_discrepancy_fields": [

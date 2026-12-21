@@ -71,6 +71,26 @@
     "combiner": "single",
     "fields": ["ms_wide5_doubly"]
   },
+  "ms_wide8_doubly": {
+    "combiner": "single",
+    "fields": ["ms_wide8_doubly"]
+  },
+  "ms_meannorm_doubly": {
+    "combiner": "single",
+    "fields": ["ms_meannorm_doubly"]
+  },
+  "ms_meannorm_wide_doubly": {
+    "combiner": "single",
+    "fields": ["ms_meannorm_wide_doubly"]
+  },
+  "ms_median_doubly": {
+    "combiner": "single",
+    "fields": ["ms_median_doubly"]
+  },
+  "ms_knn_doubly": {
+    "combiner": "single",
+    "fields": ["ms_knn_doubly"]
+  },
   "additive_sum": {
     "combiner": "additive_sum",
     "fields": ["energy", "sinkhorn_eps0.25", "imq"]
@@ -199,6 +219,14 @@
   "vsnr_handoff_multi": {
     "combiner": "vsnr_handoff",
     "fields": ["energy", "ms_multi_doubly"],
+    "use_null_variance": true,
+    "z_lo": 2.0,
+    "snr_hi": 2.0,
+    "ema_decay": 0.9
+  },
+  "vsnr_handoff_auto": {
+    "combiner": "vsnr_handoff",
+    "fields": ["energy", "ms_knn_doubly"],
     "use_null_variance": true,
     "z_lo": 2.0,
     "snr_hi": 2.0,

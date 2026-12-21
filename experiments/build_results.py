@@ -44,8 +44,8 @@ def parse_args() -> argparse.Namespace:
         "--exps",
         nargs="+",
         default=["B", "C", "G", "F", "D", "E"],
-        choices=["A", "B", "C", "D", "E", "F", "G"],
-        help="Experiments to evaluate (default: B C G F D E).",
+        choices=["A", "B", "C", "D", "E", "F", "G", "N", "O", "P"],
+        help="Experiments to evaluate (default: B C G F D E; stress tests: N O P).",
     )
     parser.add_argument(
         "--output-dir",
@@ -475,9 +475,14 @@ def evaluate_experiment(
 
             mm = compute_mode_metrics(q_t, dist)
             kl_seeds.append(mm["mode_kl"])
+            sat_target = (
+                float(dist.weights[list(dist.satellite_indices)].sum().item())
+                if dist.has_satellite
+                else 0.30
+            )
             if math.isfinite(mm["satellite_mass"]):
                 sat_seeds.append(mm["satellite_mass"])
-                sat_err_seeds.append(abs(mm["satellite_mass"] - 0.30))
+                sat_err_seeds.append(abs(mm["satellite_mass"] - sat_target))
             w3_seeds.append(mm["within_3sigma_frac"])
             vr2d_seeds.append(mm["variance_ratio"])
 
@@ -540,7 +545,11 @@ def evaluate_experiment(
                 "var_ratio_std": vr_s,
                 "wall_clock_mean": wc_m,
                 "wall_clock_std": wc_s,
-                "collapsed": bool(dist.has_satellite and math.isfinite(sat_m) and sat_m < 0.05),
+                "collapsed": bool(
+                    dist.has_satellite
+                    and math.isfinite(sat_m)
+                    and sat_m < min(0.05, 0.25 * sat_target)
+                ),
             }
         )
 
@@ -562,7 +571,8 @@ def evaluate_experiment(
         headers.extend(["Noise Var", "Noise Bures-W2"])
     headers.extend(["Iters to 1.5x Ref", "Mode KL"])
     if dist.has_satellite:
-        headers.extend(["|Sat - 0.30|", "Sat Mass"])
+        sat_target_hdr = float(dist.weights[list(dist.satellite_indices)].sum().item())
+        headers.extend([f"|Sat - {sat_target_hdr:.2f}|", "Sat Mass"])
     headers.extend(["Within 3σ", "Var Ratio", "Time (s)"])
 
     plain_rows: list[list[str]] = []

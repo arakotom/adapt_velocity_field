@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import Tensor
 
@@ -15,6 +17,13 @@ class KernelMeanShiftField(Field):
         ``V^{ms}_tau(x) = E_p[k(x, y^+)(y^+ - x)] / E_p[k(x, y^+)]``
                         ``- E_q[k(x, y^-)(y^- - x)] / E_q[k(x, y^-)]``.
     Multi-temperature ``ms_multi`` sums ``V^{ms}_tau`` across all ``taus``.
+
+    Optional ``scale_mode`` rescales temperatures by a batch distance statistic:
+        - ``"fixed"``: use raw ``taus`` directly.
+        - ``"mean"``: batch mean model--data distance ``mean(dist_pos)`` (Deng et al. 2026).
+        - ``"median"``: median off-diagonal data--data distance (Gretton median heuristic).
+        - ``"knn"``: median ``k``-th nearest-neighbor data--data distance
+          (default ``k = floor(sqrt(M))``), tracking local intra-mode scale.
     """
 
     has_potential: bool = False
@@ -25,10 +34,46 @@ class KernelMeanShiftField(Field):
         name: str = "ms_tau0.5",
         taus: list[float] | tuple[float, ...] = (0.5,),
         extra_softmax: bool = False,
+        scale_mode: str = "fixed",
+        knn_k: int | None = None,
     ) -> None:
         super().__init__(name=name)
+        if scale_mode not in ("fixed", "mean", "median", "knn"):
+            raise ValueError(
+                f"scale_mode must be 'fixed', 'mean', 'median', or 'knn', got {scale_mode!r}"
+            )
         self.taus = tuple(float(t) for t in taus)
         self.extra_softmax = bool(extra_softmax)
+        self.scale_mode = str(scale_mode)
+        self.knn_k = None if knn_k is None else int(knn_k)
+
+    def _compute_distance_scale(
+        self,
+        y_det: Tensor,
+        dist_pos: Tensor,
+    ) -> Tensor | float:
+        """Compute temperature scale factor according to ``self.scale_mode``."""
+        if self.scale_mode == "fixed":
+            return 1.0
+        if self.scale_mode == "mean":
+            return dist_pos.mean().clamp_min(1e-6)
+
+        m = y_det.shape[0]
+        if m < 2:
+            return 1.0
+        dist_yy = torch.sqrt(pairwise_sq_dist(y_det, y_det).clamp_min(0.0))
+        if self.scale_mode == "median":
+            eye = torch.eye(m, dtype=torch.bool, device=y_det.device)
+            offdiag = dist_yy[~eye]
+            return torch.median(offdiag).clamp_min(1e-6)
+
+        # scale_mode == "knn": median k-th nearest-neighbor distance within the data batch.
+        k = self.knn_k if self.knn_k is not None else max(2, int(math.isqrt(m)))
+        k = min(k, m - 1)
+        eye = torch.eye(m, dtype=torch.bool, device=y_det.device)
+        dist_yy_masked = dist_yy.masked_fill(eye, float("inf"))
+        kth_dists = torch.kthvalue(dist_yy_masked, k, dim=1).values
+        return torch.median(kth_dists).clamp_min(1e-6)
 
     def _single_tau_velocity(
         self,
@@ -37,7 +82,7 @@ class KernelMeanShiftField(Field):
         y_det: Tensor,
         dist_pos: Tensor,
         dist_neg: Tensor,
-        tau: float,
+        tau: float | Tensor,
         *,
         query_is_model: bool,
     ) -> Tensor:
@@ -96,6 +141,7 @@ class KernelMeanShiftField(Field):
         # Clamp squared distance to 0 before sqrt; add 0 so identical points have exact dist 0.
         dist_pos = torch.sqrt(pairwise_sq_dist(query, y_det).clamp_min(0.0))
         dist_neg = torch.sqrt(pairwise_sq_dist(query, x_det).clamp_min(0.0))
+        scale = self._compute_distance_scale(y_det, dist_pos)
 
         total = torch.zeros_like(query)
         for tau in self.taus:
@@ -105,7 +151,7 @@ class KernelMeanShiftField(Field):
                 y_det,
                 dist_pos,
                 dist_neg,
-                tau,
+                tau * scale,
                 query_is_model=query_is_model,
             )
         return total

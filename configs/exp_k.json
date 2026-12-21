@@ -32,7 +32,12 @@
     "eval_every": 2000,
     "eval_samples": 2048,
     "eval_seed": 12345,
-    "save_sample_fracs": [0.0, 0.25, 0.5, 1.0],
+    "save_sample_fracs": [
+      0.0,
+      0.25,
+      0.5,
+      1.0
+    ],
     "save_checkpoint_fracs": [],
     "compute_curl_2d": false,
     "wandb_enabled": false,
@@ -48,51 +53,95 @@
       "statistic": "u"
     },
     "imq_wide": {
-      "sigmas": [1.0, 2.5, 5.0, 10.0, 25.0],
+      "sigmas": [
+        1.0,
+        2.5,
+        5.0,
+        10.0,
+        25.0
+      ],
       "statistic": "u"
     },
     "ms_tau0.5": {
-      "taus": [0.5],
+      "taus": [
+        0.5
+      ],
       "extra_softmax": false
     },
     "ms_multi": {
-      "taus": [0.1, 0.5, 2.0],
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
       "extra_softmax": false
     },
     "ms_wide": {
-      "taus": [0.5, 2.0, 5.0, 10.0, 20.0],
+      "taus": [
+        0.5,
+        2.0,
+        5.0,
+        10.0,
+        20.0
+      ],
       "extra_softmax": false
     },
     "ms_wide_doubly": {
-      "taus": [0.5, 2.0, 5.0, 10.0, 20.0],
+      "taus": [
+        0.5,
+        2.0,
+        5.0,
+        10.0,
+        20.0
+      ],
       "extra_softmax": true
     },
     "ms_multi_doubly": {
-      "taus": [0.1, 0.5, 2.0],
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
       "extra_softmax": true
     },
     "ms_2x_t0.1": {
-      "taus": [0.1],
+      "taus": [
+        0.1
+      ],
       "extra_softmax": true
     },
     "ms_2x_t0.5": {
-      "taus": [0.5],
+      "taus": [
+        0.5
+      ],
       "extra_softmax": true
     },
     "ms_2x_t2.0": {
-      "taus": [2.0],
+      "taus": [
+        2.0
+      ],
       "extra_softmax": true
     },
     "ms_2x_t6.0": {
-      "taus": [6.0],
+      "taus": [
+        6.0
+      ],
       "extra_softmax": true
     },
     "ms_2x_t20.0": {
-      "taus": [20.0],
+      "taus": [
+        20.0
+      ],
       "extra_softmax": true
     },
     "ms_wide5_doubly": {
-      "taus": [0.1, 0.5, 2.0, 6.0, 20.0],
+      "taus": [
+        0.1,
+        0.5,
+        2.0,
+        6.0,
+        20.0
+      ],
       "extra_softmax": true
     },
     "sinkhorn_eps0.01_100": {
@@ -118,8 +167,66 @@
       "iters_per_scale": 10,
       "max_iters_final": 200,
       "use_eps_scaling": true
+    },
+    "ms_wide8_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0,
+        6.0,
+        20.0,
+        60.0,
+        200.0,
+        600.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "fixed"
+    },
+    "ms_meannorm_doubly": {
+      "taus": [
+        0.02,
+        0.05,
+        0.2
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_meannorm_wide_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_median_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "median"
+    },
+    "ms_knn_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "knn"
     }
   },
-  "eval_discrepancy_fields": ["energy", "imq_wide", "swd_128"],
-  "seeds": [0, 1, 2]
+  "eval_discrepancy_fields": [
+    "energy",
+    "imq_wide",
+    "swd_128"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ]
 }

@@ -55,6 +55,8 @@ def build_field(field_name: str, fields_cfg: dict[str, Any]) -> Field:
             name=field_name,
             taus=[float(t) for t in cfg["taus"]],
             extra_softmax=bool(cfg["extra_softmax"]),
+            scale_mode=str(cfg.get("scale_mode", "fixed")),
+            knn_k=cfg.get("knn_k"),
         )
     raise ValueError(f"Unsupported field name pattern: {field_name!r}")
 
