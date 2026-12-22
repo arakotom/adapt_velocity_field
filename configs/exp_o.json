@@ -1,0 +1,306 @@
+{
+  "experiment": "O",
+  "distribution": {
+    "name": "gaussian_circle_satellite_d300_rare10",
+    "dim": 2,
+    "num_modes": 8,
+    "radius": 4.0,
+    "sigma_mode": 0.25,
+    "center": [
+      0.0,
+      0.0
+    ],
+    "satellite": {
+      "weight": 0.1,
+      "num_modes": 4,
+      "radius": 1.5,
+      "sigma_mode": 0.25,
+      "center": [
+        300.0,
+        0.0
+      ]
+    },
+    "extra_dim_std": null
+  },
+  "calibration": {
+    "num_pairs": 256,
+    "batch_size": 512,
+    "eval_samples": 2048,
+    "eval_pairs": 16,
+    "seed": 0
+  },
+  "generator": {
+    "noise_dim": 2,
+    "data_dim": 2,
+    "num_blocks": 4,
+    "width": 256,
+    "ema_decay": 0.999
+  },
+  "training": {
+    "num_iterations": 30000,
+    "batch_size_model": 512,
+    "batch_size_data": 512,
+    "lr": 0.0005,
+    "eta": 1.0,
+    "grad_clip_norm": null,
+    "drift_norm": "calibrated",
+    "eval_every": 250,
+    "eval_samples": 2048,
+    "eval_seed": 12345,
+    "save_sample_fracs": [
+      0.0,
+      0.1,
+      0.25,
+      0.5,
+      1.0
+    ],
+    "save_checkpoint_fracs": [],
+    "compute_curl_2d": false,
+    "wandb_enabled": false,
+    "wandb_project": "adapt_velocity_field",
+    "device": "auto"
+  },
+  "fields": {
+    "w2_exact": {
+      "num_iter_max": 1000000
+    },
+    "swd_128": {
+      "num_projections": 128
+    },
+    "sinkhorn_eps0.05": {
+      "eps": 0.05,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "sinkhorn_eps0.25": {
+      "eps": 0.25,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "sinkhorn_eps2.0": {
+      "eps": 2.0,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 10,
+      "max_iters_final": 2000
+    },
+    "energy": {
+      "delta": 1e-06,
+      "statistic": "u"
+    },
+    "imq": {
+      "sigmas": [
+        0.15,
+        0.5,
+        1.5
+      ],
+      "statistic": "u"
+    },
+    "imq_wide": {
+      "sigmas": [
+        0.15,
+        0.5,
+        1.5,
+        5.0,
+        20.0
+      ],
+      "statistic": "u"
+    },
+    "imq_s0.15": {
+      "sigmas": [
+        0.15
+      ],
+      "statistic": "u"
+    },
+    "imq_s0.5": {
+      "sigmas": [
+        0.5
+      ],
+      "statistic": "u"
+    },
+    "imq_s1.5": {
+      "sigmas": [
+        1.5
+      ],
+      "statistic": "u"
+    },
+    "imq_s5.0": {
+      "sigmas": [
+        5.0
+      ],
+      "statistic": "u"
+    },
+    "imq_s20.0": {
+      "sigmas": [
+        20.0
+      ],
+      "statistic": "u"
+    },
+    "ms_tau0.1": {
+      "taus": [
+        0.1
+      ],
+      "extra_softmax": false
+    },
+    "ms_tau0.5": {
+      "taus": [
+        0.5
+      ],
+      "extra_softmax": false
+    },
+    "ms_tau2.0": {
+      "taus": [
+        2.0
+      ],
+      "extra_softmax": false
+    },
+    "ms_multi": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
+      "extra_softmax": false
+    },
+    "ms_wide": {
+      "taus": [
+        0.15,
+        0.5,
+        1.5,
+        5.0,
+        20.0
+      ],
+      "extra_softmax": false
+    },
+    "ms_wide_doubly": {
+      "taus": [
+        0.15,
+        0.5,
+        1.5,
+        5.0,
+        20.0
+      ],
+      "extra_softmax": true
+    },
+    "ms_multi_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
+      "extra_softmax": true
+    },
+    "ms_2x_t0.1": {
+      "taus": [
+        0.1
+      ],
+      "extra_softmax": true
+    },
+    "ms_2x_t0.5": {
+      "taus": [
+        0.5
+      ],
+      "extra_softmax": true
+    },
+    "ms_2x_t2.0": {
+      "taus": [
+        2.0
+      ],
+      "extra_softmax": true
+    },
+    "ms_2x_t6.0": {
+      "taus": [
+        6.0
+      ],
+      "extra_softmax": true
+    },
+    "ms_2x_t20.0": {
+      "taus": [
+        20.0
+      ],
+      "extra_softmax": true
+    },
+    "ms_wide5_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0,
+        6.0,
+        20.0
+      ],
+      "extra_softmax": true
+    },
+    "sinkhorn_eps0.01_100": {
+      "eps": 0.01,
+      "tol": 0.0001,
+      "scaling_ratio": 0.5,
+      "iters_per_scale": 0,
+      "max_iters_final": 100,
+      "use_eps_scaling": false
+    },
+    "ms_wide8_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0,
+        6.0,
+        20.0,
+        60.0,
+        200.0,
+        600.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "fixed"
+    },
+    "ms_meannorm_doubly": {
+      "taus": [
+        0.02,
+        0.05,
+        0.2
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_meannorm_wide_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "mean"
+    },
+    "ms_median_doubly": {
+      "taus": [
+        0.05,
+        0.2,
+        1.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "median"
+    },
+    "ms_knn_doubly": {
+      "taus": [
+        0.1,
+        0.5,
+        2.0
+      ],
+      "extra_softmax": true,
+      "scale_mode": "knn"
+    }
+  },
+  "eval_discrepancy_fields": [
+    "energy",
+    "imq_wide",
+    "swd_128"
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ]
+}
