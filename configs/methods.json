@@ -121,6 +121,21 @@
     "fields": ["energy", "ms_wide5_doubly"],
     "schedule_frac": 0.25
   },
+  "hand_schedule_handoff_wide_10": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "ms_wide5_doubly"],
+    "schedule_frac": 0.10
+  },
+  "hand_schedule_handoff_wide_50": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "ms_wide5_doubly"],
+    "schedule_frac": 0.50
+  },
+  "hand_schedule_handoff_wide_75": {
+    "combiner": "hand_schedule",
+    "fields": ["energy", "ms_wide5_doubly"],
+    "schedule_frac": 0.75
+  },
   "hand_schedule_handoff_multi": {
     "combiner": "hand_schedule",
     "fields": ["energy", "ms_multi_doubly"],
